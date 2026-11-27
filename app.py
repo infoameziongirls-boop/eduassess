@@ -866,6 +866,7 @@ from api_v1 import api_bp
 from promotion_routes import promotion_bp
 from archive_routes import archive_bp
 from support_routes import support_bp
+from raw_score_routes import raw_scores_bp
 from template_updater import (
     AssessmentTemplateUpdater,
     calculate_scores_from_template,
@@ -1006,6 +1007,7 @@ app.register_blueprint(api_bp)
 app.register_blueprint(promotion_bp)
 app.register_blueprint(archive_bp)
 app.register_blueprint(support_bp)
+app.register_blueprint(raw_scores_bp)
 
 # CSRF tokens are a browser/session-cookie defense and don't apply to a
 # Bearer-token-authenticated JSON API (there's no cookie for a forged

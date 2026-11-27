@@ -1159,19 +1159,6 @@ def init_db(app, bcrypt, run_bootstrap=True):
             f"{redact_database_url(app.config['SQLALCHEMY_DATABASE_URI'])}"
         )
 
-        ext = app.extensions.get('sqlalchemy')
-        if ext:
-            try:
-                ext._app_engines[app].clear()
-            except Exception:
-                pass
-            try:
-                options = {'url': app.config['SQLALCHEMY_DATABASE_URI'], **ext._engine_options}
-                engine = ext._make_engine(None, options, app)
-                ext._app_engines[app][None] = engine
-            except Exception:
-                pass
-
         max_retries = 5
         for attempt in range(max_retries):
             try:

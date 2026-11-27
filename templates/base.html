@@ -1186,6 +1186,12 @@
                     <a class="s-link {% if request.endpoint == 'admin_teacher_tracking' %}active{% endif %}" href="{{ url_for('admin_teacher_tracking') }}">
                         <i class="bi bi-graph-up"></i> Teacher Tracker
                     </a>
+                    {% set raw_scores_url = safe_url_for('raw_scores.index') %}
+                    {% if raw_scores_url %}
+                    <a class="s-link {% if request.endpoint and request.endpoint.startswith('raw_scores.') %}active{% endif %}" href="{{ raw_scores_url }}">
+                        <i class="bi bi-clipboard-data"></i> Raw Scores
+                    </a>
+                    {% endif %}
                     {% endif %}
                 </div>
             </div>

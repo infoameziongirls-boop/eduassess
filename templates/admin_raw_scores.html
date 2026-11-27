@@ -1,0 +1,495 @@
+{% extends "base.html" %}
+{% block title %}Raw Scores{% endblock %}
+
+{# ───────── reusable pieces ───────── #}
+{% macro mark_head(lead) %}
+  <thead>
+    <tr>
+      {% for l in lead %}<th class="lead{{ ' nm' if loop.last }}" rowspan="2" scope="col">{{ l }}</th>{% endfor %}
+      {% for g in groups[:-1] %}
+        {% if g.has_total %}<th class="grp" colspan="{{ g.parts|length + 1 }}" scope="colgroup">{{ g.label }}</th>
+        {% else %}<th class="grp" rowspan="2" scope="col">{{ g.label }}<small>out of {{ g.max|raw_fmt }}</small></th>{% endif %}
+      {% endfor %}
+      <th class="key" rowspan="2" scope="col" title="Individual Assessments + Group Project + Practical + Mid Sem">Total class score<small>out of {{ grand_max|raw_fmt }}</small></th>
+      <th class="key" rowspan="2" scope="col" title="Total class score converted to 100%">Class score<small>100%</small></th>
+      <th class="grp" rowspan="2" scope="col">{{ groups[-1].label }}<small>out of {{ groups[-1].max|raw_fmt }}</small></th>
+      <th class="key" rowspan="2" scope="col" title="Half of the class score plus half of the exam score">Final mark<small>100%</small></th>
+      <th class="key" rowspan="2" scope="col">Grade</th>
+    </tr>
+    <tr class="sub">
+      {% for g in groups[:-1] if g.has_total %}
+        {% for p in g.parts %}<th class="{{ 'grp' if loop.first }}" scope="col" title="{{ p.full }}">{{ p.label }}<small>/ {{ p.max|raw_fmt }}</small></th>{% endfor %}
+        <th scope="col">Total<small>/ {{ g.max|raw_fmt }}</small></th>
+      {% endfor %}
+    </tr>
+  </thead>
+{% endmacro %}
+
+{% macro part_cell(row, p, adjusted, first) %}
+  {% set cell = row.cells.get(p.key) %}
+  <td class="{{ 'grp' if first }}">
+    <button type="button" class="rs-cell{{ ' blank' if not cell }}{{ ' adjusted' if (row.subject, p.key) in adjusted }}"
+            data-subject="{{ row.subject }}" data-subject-label="{{ row.display }}"
+            data-category="{{ p.key }}" data-category-label="{{ p.full }}"
+            data-max="{{ (cell.max if cell else p.max)|raw_fmt }}" data-score="{{ cell.score|raw_fmt if cell else '' }}"
+            aria-label="{{ p.full }}, {{ row.display }}: {{ (cell.score|raw_fmt ~ ' out of ' ~ cell.max|raw_fmt) if cell else 'not recorded' }}. Adjust.">
+      {% if cell %}<span class="v">{{ cell.score|raw_fmt }}</span>{% if cell.count > 1 %}<span class="dup">{{ cell.count }} records</span>{% endif %}{% else %}<span class="v">Add</span>{% endif %}
+    </button>
+  </td>
+{% endmacro %}
+
+{% macro mark_cells(row, adjusted) %}
+  {% for g in groups[:-1] %}
+    {% for p in g.parts %}{{ part_cell(row, p, adjusted, loop.first) }}{% endfor %}
+    {% if g.has_total %}
+      {% set sub = row.calc.get(g.key) %}
+      <td class="calc" data-calc="{{ g.key }}">{{ (sub.score|raw_fmt) if sub and sub.score is not none else '–' }}</td>
+    {% endif %}
+  {% endfor %}
+  <td class="tot" data-total>{{ (row.total|raw_fmt) if row.total is not none else '–' }}<small data-entered>{{ row.entered }} of 7 marks</small></td>
+  <td class="tot2" data-classpct>{{ (row.class_pct|raw_fmt) if row.class_pct is not none else '–' }}</td>
+  {{ part_cell(row, groups[-1].parts[0], adjusted, true) }}
+  <td class="pct" data-pct>{{ (row.pct100|raw_fmt) if row.pct100 is not none else '–' }}</td>
+  <td class="gr"><span class="rs-grade {{ row.grade|grade_tone }}" data-grade>{{ row.grade or '–' }}</span></td>
+{% endmacro %}
+
+{% block extra_css %}
+<style>
+  .rs { --rs-ink: var(--ink, #0b1623); --rs-ink2: var(--ink-2, #1e3353); --rs-muted: var(--ink-3, #5c7089);
+        --rs-line: var(--border, #e7ddc9); --rs-line2: var(--border-2, #d8c9a8); --rs-card: var(--surface-2, #fff);
+        --rs-wash: var(--brand-dim, #f5ecd4); --rs-gold: var(--brand, #c9a84c); --rs-gold-dark: var(--brand-dark, #a3833a);
+        --rs-adj: var(--amber, #b8860b); --rs-adj-wash: var(--amber-dim, #fbeed0); --rs-danger: var(--rose, #c0392b);
+        --rs-danger-wash: var(--rose-dim, #fbe3e0); --rs-green: var(--green, #1d7a4c); --rs-green-wash: var(--green-dim, #dff0e6);
+        --rs-teal: var(--teal, #0f8a76); --rs-teal-wash: var(--teal-dim, #dff3ee); color: var(--rs-ink); }
+  .rs-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; margin-bottom: 16px; }
+  .rs-title { font-family: var(--font-display, inherit); font-weight: 700; font-size: 1.55rem; margin: 0; line-height: 1.2; }
+  .rs-sub { color: var(--rs-muted); margin: 2px 0 0; font-size: .92rem; }
+  .rs-chip { margin-left: auto; background: var(--rs-wash); border: 1px solid var(--rs-line2); border-radius: 999px; padding: 5px 14px; font-size: .84rem; font-weight: 600; }
+  .rs-card { background: var(--rs-card); border: 1px solid var(--rs-line); border-radius: var(--radius, 14px); box-shadow: var(--shadow-sm); }
+
+  /* filter bar */
+  .rs-filters { padding: 16px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 14px; align-items: end; margin-bottom: 16px; }
+  .rs-filters label, .rs-dlg label { display: block; font-size: .78rem; font-weight: 600; margin-bottom: 3px; color: var(--rs-ink2); }
+  .rs-filters select, .rs-filters input, .rs-dlg input, .rs-dlg textarea { width: 100%; padding: 8px 10px; font: inherit; color: var(--rs-ink);
+        background: #fff; border: 1px solid var(--rs-line2); border-radius: 8px; }
+  .rs-btn { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 8px; cursor: pointer; text-align: center; border: 1px solid var(--rs-ink);
+            background: var(--rs-ink); color: #fff; text-decoration: none; display: inline-block; }
+  .rs-btn:hover { background: var(--rs-ink2); color: #fff; }
+  .rs-btn.quiet { background: transparent; color: var(--rs-ink); border-color: var(--rs-line2); }
+  .rs-btn.quiet:hover { background: var(--rs-wash); color: var(--rs-ink); }
+  .rs-btn[disabled] { opacity: .6; cursor: progress; }
+
+  .rs-crumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .88rem; color: var(--rs-muted); margin-bottom: 12px; }
+  .rs-crumbs a { color: var(--rs-ink2); font-weight: 600; text-decoration: none; }
+  .rs-crumbs a:hover { text-decoration: underline; }
+  .rs-crumbs .here { color: var(--rs-ink); font-weight: 700; }
+
+  .rs-bar { padding: 16px 22px; display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; border-bottom: 1px solid var(--rs-line); }
+  .rs-bar h2 { font-family: var(--font-display, inherit); font-weight: 700; font-size: 1.3rem; margin: 0; }
+  .rs-bar .meta { color: var(--rs-muted); font-size: .9rem; }
+  .rs-bar .acts { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
+
+  .rs-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--rs-line); }
+  .rs-stats > div { padding: 14px 22px; border-right: 1px solid var(--rs-line); }
+  .rs-stats > div:last-child { border-right: 0; }
+  .rs-stats dt { font-size: .78rem; font-weight: 600; color: var(--rs-muted); margin: 0; }
+  .rs-stats dd { font-family: var(--font-display, inherit); font-size: 1.6rem; font-weight: 700; margin: 0; line-height: 1.25; }
+  .rs-stats dd small { font-size: .78rem; font-weight: 500; color: var(--rs-muted); font-family: inherit; }
+  @media (max-width: 700px) { .rs-stats { grid-template-columns: 1fr 1fr; } }
+
+  /* tables */
+  .rs-scroll { overflow-x: auto; }
+  table.rs-marks { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+  table.rs-marks.wide { min-width: 1180px; }
+  .rs-marks th, .rs-marks td { padding: 0; border-bottom: 1px solid var(--rs-line); text-align: center; vertical-align: middle; }
+  .rs-marks thead th { background: var(--rs-ink); color: #fff; font-size: .76rem; font-weight: 600; padding: 9px 6px; border-bottom: 1px solid rgba(255,255,255,.14); }
+  .rs-marks thead th small { display: block; font-weight: 400; opacity: .72; }
+  .rs-marks thead tr.sub th { background: var(--rs-ink2); border-top: 0; }
+  .rs-marks thead th.key { background: var(--rs-gold); color: var(--rs-ink); }
+  .rs-marks thead th.key small { opacity: .8; }
+  .rs-marks .grp { border-left: 1px solid var(--rs-line2); }
+  .rs-marks thead .grp { border-left-color: rgba(255,255,255,.2); }
+  .rs-marks .lead { width: 44px; }
+  .rs-marks .lead.nm, .rs-marks td.nm, .rs-marks th.nm { text-align: left; min-width: 190px; padding-left: 14px; }
+  .rs-marks tbody tr { background: #fff; }
+  .rs-marks tbody tr:nth-child(even) { background: #fcfaf4; }
+  .rs-marks tbody tr:hover { background: var(--rs-wash); }
+  .rs-marks .stick { position: sticky; left: 0; background: inherit; z-index: 1; }
+  .rs-marks thead .stick { background: var(--rs-ink); z-index: 3; }
+  .rs-marks .idx { color: var(--rs-muted); font-size: .8rem; width: 44px; }
+  .rs-marks .nm a, .rs-marks .nm b { font-weight: 600; color: var(--rs-ink); text-decoration: none; display: block; padding: 7px 14px 0 0; }
+  .rs-marks .nm a:hover { text-decoration: underline; }
+  .rs-marks .nm span { display: block; color: var(--rs-muted); font-size: .76rem; padding: 0 14px 7px 0; }
+  .rs-marks th.nm.subjrow { font-weight: 600; padding: 0 14px; }
+  .rs-cell { width: 100%; min-height: 52px; padding: 6px 4px; font: inherit; font-size: 1rem; color: var(--rs-ink); background: transparent; border: 0;
+             border-left: 3px solid transparent; cursor: pointer; }
+  .rs-cell:hover { background: rgba(201,168,76,.22); }
+  .rs-cell.blank { color: var(--rs-muted); font-size: .78rem; }
+  .rs-cell.adjusted { background: var(--rs-adj-wash); border-left-color: var(--rs-adj); }
+  .rs-cell .dup { display: block; color: var(--rs-danger); font-size: .66rem; }
+  .rs-marks td.calc { color: var(--rs-muted); font-weight: 600; padding: 6px 8px; min-width: 62px; background: rgba(11,22,35,.03); }
+  .rs-marks td.tot { font-weight: 700; padding: 6px 10px; min-width: 92px; border-left: 1px solid var(--rs-line2); background: var(--rs-wash); }
+  .rs-marks td.tot small { display: block; color: var(--rs-muted); font-weight: 500; font-size: .66rem; }
+  .rs-marks td.tot2 { font-weight: 700; padding: 6px 10px; min-width: 76px; background: var(--rs-wash); }
+  .rs-marks td.pct { font-weight: 800; font-size: 1.08rem; padding: 6px 10px; min-width: 84px; background: var(--rs-teal-wash); color: var(--rs-teal); }
+  .rs-marks td.gr { padding: 6px 10px; min-width: 70px; }
+  .rs-marks tfoot td, .rs-marks tfoot th { background: var(--rs-wash); font-weight: 700; padding: 11px 8px; border-bottom: 0; border-top: 2px solid var(--rs-line2); }
+  .rs-grade { display: inline-block; min-width: 38px; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: .8rem; background: #eceff3; color: var(--rs-muted); }
+  .rs-grade.good { background: var(--rs-green-wash); color: var(--rs-green); }
+  .rs-grade.fair { background: var(--rs-adj-wash); color: var(--rs-adj); }
+  .rs-grade.weak { background: #fde6d3; color: #a8480a; }
+  .rs-grade.fail { background: var(--rs-danger-wash); color: var(--rs-danger); }
+
+  /* overview */
+  .rs-ov td { padding: 8px 6px; min-width: 92px; }
+  .rs-ov td .p { font-weight: 700; display: block; }
+  .rs-ov td .rs-grade { font-size: .68rem; min-width: 0; padding: 1px 7px; margin-top: 2px; }
+  .rs-ov td.none { color: var(--rs-muted); }
+  .rs-ov thead th a { color: #fff; text-decoration: none; display: block; }
+  .rs-ov thead th a:hover { text-decoration: underline; }
+  .rs-ov td.avg { background: var(--rs-wash); border-left: 1px solid var(--rs-line2); }
+
+  .rs-note { padding: 12px 22px; color: var(--rs-muted); font-size: .82rem; display: flex; gap: 8px 24px; flex-wrap: wrap; border-top: 1px solid var(--rs-line); }
+  .rs-note i.sw { display: inline-block; width: 12px; height: 12px; background: var(--rs-adj-wash); border-left: 3px solid var(--rs-adj); vertical-align: -1px; margin-right: 6px; }
+  .rs-empty { padding: 44px 26px; color: var(--rs-muted); text-align: center; }
+  .rs-empty strong { display: block; color: var(--rs-ink); font-family: var(--font-display, inherit); font-size: 1.15rem; margin-bottom: 6px; }
+  .rs-warn { padding: 10px 22px; background: var(--rs-adj-wash); color: #7a5010; font-size: .86rem; border-bottom: 1px solid var(--rs-line); }
+
+  .rs-hist { border-top: 1px solid var(--rs-line); padding: 16px 22px 20px; }
+  .rs-hist h3 { font-family: var(--font-display, inherit); font-size: 1.05rem; font-weight: 700; margin: 0 0 8px; }
+  .rs-hist ol { list-style: none; margin: 0; padding: 0; }
+  .rs-hist li { padding: 8px 0; border-bottom: 1px solid var(--rs-line); font-size: .9rem; }
+  .rs-hist li:last-child { border: 0; }
+  .rs-hist .why { display: block; color: var(--rs-muted); }
+
+  dialog.rs-dlg { border: 1px solid var(--rs-line2); border-radius: 14px; padding: 0; width: min(440px, calc(100vw - 32px)); color: var(--rs-ink); background: #fff; }
+  dialog.rs-dlg::backdrop { background: rgba(11, 22, 35, .55); }
+  .rs-dlg form { padding: 22px; display: grid; gap: 14px; }
+  .rs-dlg h3 { font-family: var(--font-display, inherit); font-size: 1.15rem; font-weight: 700; margin: 0; }
+  .rs-dlg .cur { margin: 0; color: var(--rs-muted); }
+  .rs-dlg textarea { resize: vertical; min-height: 74px; }
+  .rs-dlg .hint { color: var(--rs-muted); font-size: .78rem; margin-top: 3px; }
+  .rs-dlg .err { background: var(--rs-danger-wash); color: var(--rs-danger); padding: 8px 10px; border-radius: 8px; font-size: .85rem; }
+  .rs-dlg .err[hidden] { display: none; }
+  .rs-dlg .btns { display: flex; justify-content: flex-end; gap: 10px; }
+  .rs-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--rs-ink); color: #fff; padding: 10px 18px; border-radius: 8px; font-size: .9rem; z-index: 2000; }
+  .rs-toast[hidden] { display: none; }
+  .rs :focus-visible, .rs-dlg :focus-visible { outline: 3px solid var(--rs-gold); outline-offset: 2px; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% set crumb_base = dict(filters) %}
+<div class="rs">
+  <div class="rs-top">
+    <div>
+      <h1 class="rs-title">Raw Scores</h1>
+      <p class="rs-sub">{% if school and school.school_name %}{{ school.school_name }} · {% endif %}Every student's marks, by class and subject. Select any mark to adjust it.</p>
+    </div>
+    <span class="rs-chip">{{ term|term_label }} · {{ year }}</span>
+  </div>
+
+  <form class="rs-card rs-filters" id="rs-filter-form" method="get" action="{{ url_for('raw_scores.index') }}">
+    <div><label for="rs-term">Term</label>
+      <select id="rs-term" name="term" data-auto>{% for t in terms %}<option value="{{ t }}" {{ 'selected' if t == term }}>{{ t|term_label }}</option>{% endfor %}</select></div>
+    <div><label for="rs-year">Academic year</label>
+      <select id="rs-year" name="academic_year" data-auto>{% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}</select></div>
+    <div><label for="rs-class">Class</label>
+      <select id="rs-class" name="class_name" data-auto><option value="">Choose a class</option>{% for c in classes %}<option value="{{ c }}" {{ 'selected' if c == class_name }}>{{ c }}</option>{% endfor %}</select></div>
+    <div><label for="rs-area">Study area</label>
+      <select id="rs-area" name="study_area" data-auto><option value="">All study areas</option>{% for key, label in areas %}<option value="{{ key }}" {{ 'selected' if key == study_area }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label for="rs-subject">Subject</label>
+      <select id="rs-subject" name="subject" data-auto {{ 'disabled' if not subject_options }}>
+        <option value="">All subjects (overview)</option>{% for key, label in subject_options %}<option value="{{ key }}" {{ 'selected' if key == subject }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label for="rs-q">Student name or number</label>
+      <input id="rs-q" type="search" name="q" value="{{ q }}" autocomplete="off"></div>
+    <div><button class="rs-btn" type="submit" style="width:100%;">Show scores</button></div>
+  </form>
+
+  {# ───────── breadcrumbs ───────── #}
+  {% if mode != 'start' %}
+    <nav class="rs-crumbs" aria-label="Where you are">
+      {% if mode == 'student' %}
+        {% if class_name or study_area or q %}
+          <a href="{{ url_for('raw_scores.index', **dict(filters, subject=None)) }}">{{ class_name or 'Search' }} overview</a>
+          {% if subject %}<span>/</span><a href="{{ url_for('raw_scores.index', **filters) }}">{{ subject|replace('_',' ')|title }}</a>{% endif %}
+          <span>/</span>
+        {% endif %}
+        <span class="here">{{ student.full_name() }}</span>
+      {% elif mode == 'subject' %}
+        <a href="{{ url_for('raw_scores.index', **dict(filters, subject=None)) }}">{{ class_name or 'Search' }} overview</a><span>/</span><span class="here">{{ subject_label }}</span>
+      {% else %}
+        <span class="here">{{ class_name or 'Search' }} overview</span>
+      {% endif %}
+    </nav>
+  {% endif %}
+
+  {# ───────── start ───────── #}
+  {% if mode == 'start' %}
+    <section class="rs-card rs-empty">
+      <strong>Choose a class to begin</strong>
+      Pick a class above to see every student's results. Leave the subject on "All subjects" for an overview, or choose one subject to see all of its marks.
+    </section>
+
+  {# ───────── overview ───────── #}
+  {% elif mode == 'overview' %}
+    <section class="rs-card">
+      <div class="rs-bar">
+        <div><h2>{{ class_name or 'Search results' }}{% if study_area %} · {{ study_area|replace('_',' ')|title }}{% endif %}</h2>
+          <div class="meta">{{ cohort_size }} student{{ '' if cohort_size == 1 else 's' }} · final mark and grade for each subject</div></div>
+        <div class="acts">{% if class_name %}<a class="rs-btn quiet" target="_blank" rel="noopener"
+          href="{{ url_for('raw_scores.print_class', class_name=class_name, study_area=(study_area or None), term=term, academic_year=year) }}"><i class="bi bi-printer"></i> Print statements</a>{% endif %}</div>
+      </div>
+      {% if truncated %}<div class="rs-warn">Showing the first {{ roster_limit }} students. Narrow by study area or search to see the rest.</div>{% endif %}
+      {% if subject_options and overview %}
+        <div class="rs-scroll">
+          <table class="rs-marks rs-ov">
+            <caption class="visually-hidden">final mark and grade for every student in each subject</caption>
+            <thead><tr>
+              <th class="lead">#</th><th class="lead nm stick" scope="col">Student</th>
+              {% for key, label in subject_options %}
+                <th scope="col"><a href="{{ url_for('raw_scores.index', **dict(filters, subject=key)) }}" title="Open the {{ label }} mark sheet">{{ label }}</a></th>
+              {% endfor %}
+              <th class="key" scope="col">Average</th>
+            </tr></thead>
+            <tbody>
+              {% for e in overview %}
+                <tr>
+                  <td class="idx">{{ loop.index }}</td>
+                  <th class="nm stick" scope="row"><a href="{{ url_for('raw_scores.index', student_id=e.student.id, **filters) }}">{{ e.student.last_name }}, {{ e.student.first_name }}{% if e.student.middle_name %} {{ e.student.middle_name }}{% endif %}</a>
+                    <span>{{ e.student.student_number }}{% if e.student.get_study_area_display() %} · {{ e.student.get_study_area_display() }}{% endif %}</span></th>
+                  {% for key, label in subject_options %}
+                    {% set r = e.rows.get(key) %}
+                    {% if r and r.pct100 is not none %}
+                      <td><span class="p">{{ r.pct100|raw_fmt }}</span><span class="rs-grade {{ r.grade|grade_tone }}">{{ r.grade }}</span></td>
+                    {% else %}<td class="none">–</td>{% endif %}
+                  {% endfor %}
+                  <td class="avg">{% if e.average is not none %}<span class="p">{{ e.average|raw_fmt }}</span>{% else %}–{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="rs-note"><span>Marks shown are the final mark (out of 100). Select a student's name for their full statement, or a subject heading for that subject's raw marks.</span></div>
+      {% else %}
+        <div class="rs-empty"><strong>No marks recorded</strong>There are no marks for these students in {{ term|term_label }}, {{ year }}. Try another term or academic year.</div>
+      {% endif %}
+    </section>
+
+  {# ───────── subject sheet ───────── #}
+  {% elif mode == 'subject' %}
+    <section class="rs-card">
+      <div class="rs-bar">
+        <div><h2>{{ subject_label }}</h2>
+          <div class="meta">{{ class_name or 'Search results' }}{% if study_area %} · {{ study_area|replace('_',' ')|title }}{% endif %} · {{ term|term_label }}, {{ year }}</div></div>
+        <div class="acts">{% if class_name %}<a class="rs-btn quiet" target="_blank" rel="noopener"
+          href="{{ url_for('raw_scores.print_class', class_name=class_name, study_area=(study_area or None), term=term, academic_year=year) }}"><i class="bi bi-printer"></i> Print statements</a>{% endif %}</div>
+      </div>
+      <dl class="rs-stats" id="rs-stats">
+        <div><dt>Students with marks</dt><dd data-stat="count">{{ stats.count }}{% if stats.without_marks %} <small>of {{ stats.count + stats.without_marks }}</small>{% endif %}</dd></div>
+        <div><dt>Class average (final mark)</dt><dd data-stat="average">{{ stats.average|raw_fmt if stats.average is not none else '–' }}</dd></div>
+        <div><dt>Highest</dt><dd data-stat="highest">{{ stats.highest|raw_fmt if stats.highest is not none else '–' }}</dd></div>
+        <div><dt>Lowest</dt><dd data-stat="lowest">{{ stats.lowest|raw_fmt if stats.lowest is not none else '–' }}</dd></div>
+      </dl>
+      {% if truncated %}<div class="rs-warn">Showing the first {{ roster_limit }} students. Narrow by study area or search to see the rest.</div>{% endif %}
+      {% if entries %}
+        <div class="rs-scroll">
+          <table class="rs-marks wide" id="rs-marks" data-term="{{ term }}" data-year="{{ year }}">
+            <caption class="visually-hidden">Raw scores in {{ subject_label }} for every student. Select a score to adjust it.</caption>
+            {{ mark_head(['#', 'Student']) }}
+            <tbody>
+              {% for e in entries %}
+                <tr data-student="{{ e.student.id }}" data-student-name="{{ e.student.full_name() }}">
+                  <td class="idx">{{ loop.index }}</td>
+                  <th class="nm stick" scope="row"><a href="{{ url_for('raw_scores.index', student_id=e.student.id, **filters) }}">{{ e.student.last_name }}, {{ e.student.first_name }}{% if e.student.middle_name %} {{ e.student.middle_name }}{% endif %}</a>
+                    <span>{{ e.student.student_number }}</span></th>
+                  {{ mark_cells(e.row, []) }}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="rs-note">
+          <span><i class="sw"></i>Adjusted marks are shaded after you save a change</span>
+          <span>Total class score adds Individual Assessments, Group Project, Practical and Mid Sem, as the school's Excel template does. The final mark is half the class score plus half the exam score.</span>
+          {% if stats.without_marks %}<span>{{ stats.without_marks }} student{{ '' if stats.without_marks == 1 else 's' }} in this selection {{ 'has' if stats.without_marks == 1 else 'have' }} no {{ subject_label }} marks and {{ 'is' if stats.without_marks == 1 else 'are' }} not listed.</span>{% endif %}
+        </div>
+      {% else %}
+        <div class="rs-empty"><strong>No {{ subject_label }} marks found</strong>Nobody in this selection has {{ subject_label }} marks for {{ term|term_label }}, {{ year }}.</div>
+      {% endif %}
+    </section>
+
+  {# ───────── one student ───────── #}
+  {% elif mode == 'student' %}
+    <section class="rs-card">
+      <div class="rs-bar">
+        <div><h2>{{ student.full_name() }}</h2>
+          <div class="meta">{{ student.student_number }}{% if student.get_class_display() %} · {{ student.get_class_display() }}{% endif %}{% if student.get_study_area_display() %} · {{ student.get_study_area_display() }}{% endif %} · {{ term|term_label }}, {{ year }}</div></div>
+        <div class="acts"><a class="rs-btn" target="_blank" rel="noopener"
+          href="{{ url_for('raw_scores.print_student', student_id=student.id, term=term, academic_year=year) }}"><i class="bi bi-printer"></i> Print statement</a></div>
+      </div>
+      {% if sheet %}
+        <div class="rs-scroll">
+          <table class="rs-marks wide" id="rs-marks" data-student="{{ student.id }}" data-student-name="{{ student.full_name() }}" data-term="{{ term }}" data-year="{{ year }}">
+            <caption class="visually-hidden">Raw scores for {{ student.full_name() }}. Select a score to adjust it.</caption>
+            {{ mark_head(['Subject']) }}
+            <tbody>
+              {% for row in sheet %}
+                <tr><th class="nm subjrow stick" scope="row">{{ row.display }}</th>{{ mark_cells(row, adjusted) }}</tr>
+              {% endfor %}
+            </tbody>
+            {% if sheet|length > 1 %}
+            <tfoot><tr>
+              <th class="nm stick" scope="row" style="padding-left:14px;text-align:left;">All subjects</th><td colspan="8"></td>
+              <td data-sum-total>{{ summary.total|raw_fmt }}<small style="display:block;font-weight:500;color:var(--rs-muted);font-size:.66rem;">out of {{ summary.max|raw_fmt }}</small></td>
+              <td data-sum-class>{{ summary.avg_class|raw_fmt if summary.avg_class is not none else '–' }}<small style="display:block;font-weight:500;color:var(--rs-muted);font-size:.66rem;">average</small></td>
+              <td></td>
+              <td data-sum-avg>{{ summary.avg100|raw_fmt if summary.avg100 is not none else '–' }}<small style="display:block;font-weight:500;color:var(--rs-muted);font-size:.66rem;">average</small></td>
+              <td></td>
+            </tr></tfoot>
+            {% endif %}
+          </table>
+        </div>
+        <div class="rs-note">
+          <span><i class="sw"></i>Adjusted by an administrator</span>
+          <span>Total class score adds Individual Assessments, Group Project, Practical and Mid Sem, as the school's Excel template does. The final mark is half the class score plus half the exam score.</span>
+        </div>
+      {% else %}
+        <div class="rs-empty"><strong>No marks recorded for {{ term|term_label }}, {{ year }}</strong>Try another term or academic year, or check that teachers have entered this student's marks.</div>
+      {% endif %}
+      <div class="rs-hist">
+        <h3>Adjustments this term</h3>
+        <ol id="rs-hist-list">
+          {% for h in history %}
+            <li><strong>{{ h.subject }}, {{ h.category }}:</strong> {% if h.old == 'none' %}added {{ h.new }}{% else %}{{ h.old }} changed to {{ h.new }}{% endif %} by {{ h.by }} on {{ h.when }}<span class="why">{{ h.reason }}</span></li>
+          {% endfor %}
+        </ol>
+        <p class="rs-sub" id="rs-hist-none" {{ 'hidden' if history }}>No adjustments have been made for this student this term.</p>
+      </div>
+    </section>
+  {% endif %}
+</div>
+
+<dialog class="rs-dlg" id="rs-dialog" aria-labelledby="rs-dlg-title">
+  <form method="dialog" id="rs-form" novalidate>
+    <h3 id="rs-dlg-title">Adjust score</h3>
+    <p class="cur" id="rs-dlg-cur"></p>
+    <div class="err" id="rs-dlg-err" role="alert" hidden></div>
+    <div><label for="rs-dlg-score">New score</label>
+      <input id="rs-dlg-score" type="number" inputmode="decimal" step="0.01" min="0" required>
+      <div class="hint" id="rs-dlg-range"></div></div>
+    <div><label for="rs-dlg-reason">Reason for the change</label>
+      <textarea id="rs-dlg-reason" required minlength="5" placeholder="For example: marking error confirmed with the subject teacher"></textarea>
+      <div class="hint">Saved in the activity log with your name and the old score.</div></div>
+    <div class="btns"><button type="button" class="rs-btn quiet" id="rs-dlg-cancel">Cancel</button>
+      <button type="submit" class="rs-btn" id="rs-dlg-save">Save score</button></div>
+  </form>
+</dialog>
+<div class="rs-toast" id="rs-toast" role="status" hidden></div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  // Filters refresh the page when changed, so the subject list always matches the class.
+  var ff = document.getElementById('rs-filter-form');
+  if (ff) ff.querySelectorAll('select[data-auto]').forEach(function (el) {
+    el.addEventListener('change', function () {
+      if (el.id === 'rs-class' || el.id === 'rs-area') { var s = document.getElementById('rs-subject'); if (s) s.value = ''; }
+      ff.submit();
+    });
+  });
+
+  var table = document.getElementById('rs-marks');
+  if (!table) return;
+  var dlg = document.getElementById('rs-dialog'), form = document.getElementById('rs-form'),
+      scoreEl = document.getElementById('rs-dlg-score'), reasonEl = document.getElementById('rs-dlg-reason'),
+      errEl = document.getElementById('rs-dlg-err'), saveBtn = document.getElementById('rs-dlg-save'),
+      toast = document.getElementById('rs-toast'), active = null;
+  var csrf = (document.querySelector('meta[name=csrf-token]') || {}).content || '';
+
+  function fmt(n) { return (n === null || n === undefined) ? '–' : String(Number(Number(n).toFixed(2))); }
+  function showError(m) { errEl.textContent = m; errEl.hidden = !m; }
+  function say(m) { toast.textContent = m; toast.hidden = false; clearTimeout(say.t); say.t = setTimeout(function () { toast.hidden = true; }, 3500); }
+  function tone(g) { return ['A1','B2','B3'].indexOf(g) > -1 ? 'good' : /^C/.test(g||'') ? 'fair' : /^[DE]/.test(g||'') ? 'weak' : /^F/.test(g||'') ? 'fail' : ''; }
+  function ctx(btn) {
+    var tr = btn.closest('tr');
+    return { student: tr.dataset.student || table.dataset.student, name: tr.dataset.studentName || table.dataset.studentName || '' };
+  }
+
+  table.addEventListener('click', function (e) {
+    var btn = e.target.closest('button.rs-cell');
+    if (!btn) return;
+    active = btn;
+    var d = btn.dataset, has = d.score !== '', c = ctx(btn);
+    document.getElementById('rs-dlg-title').textContent = (has ? 'Adjust ' : 'Add ') + d.categoryLabel + ': ' + d.subjectLabel;
+    document.getElementById('rs-dlg-cur').textContent = (c.name ? c.name + '. ' : '') + (has ? 'Recorded score: ' + d.score + ' out of ' + d.max : 'No score recorded yet.');
+    document.getElementById('rs-dlg-range').textContent = 'Between 0 and ' + d.max + '.';
+    scoreEl.max = d.max; scoreEl.value = d.score; reasonEl.value = ''; showError('');
+    dlg.showModal(); scoreEl.focus(); scoreEl.select();
+  });
+  document.getElementById('rs-dlg-cancel').addEventListener('click', function () { dlg.close(); });
+
+  function refreshRow(tr, row) {
+    if (!row) return;
+    Object.keys(row.calc || {}).forEach(function (k) { var el = tr.querySelector('[data-calc="' + k + '"]'); if (el) el.textContent = fmt(row.calc[k].score); });
+    var tot = tr.querySelector('[data-total]');
+    if (tot) { tot.firstChild.textContent = fmt(row.total); tot.querySelector('[data-entered]').textContent = row.entered + ' of 7 marks'; }
+    var cp = tr.querySelector('[data-classpct]'); if (cp) cp.textContent = fmt(row.class_pct);
+    var pct = tr.querySelector('[data-pct]'); if (pct) pct.textContent = fmt(row.pct100);
+    var g = tr.querySelector('[data-grade]'); if (g) { g.textContent = row.grade || '–'; g.className = 'rs-grade ' + tone(row.grade); }
+  }
+  function refreshSummary(s) {
+    var t = table.querySelector('[data-sum-total]'), c = table.querySelector('[data-sum-class]'), a = table.querySelector('[data-sum-avg]');
+    if (t && s) t.firstChild.textContent = fmt(s.total);
+    if (c && s) c.firstChild.textContent = fmt(s.avg_class);
+    if (a && s) a.firstChild.textContent = fmt(s.avg100);
+  }
+  function refreshStats() {
+    if (!document.getElementById('rs-stats')) return;
+    var v = [].map.call(table.querySelectorAll('tbody td[data-pct]'), function (td) { return parseFloat(td.textContent); }).filter(function (n) { return !isNaN(n); });
+    function put(k, val) { var el = document.querySelector('[data-stat="' + k + '"]'); if (el) el.firstChild.textContent = val; }
+    if (!v.length) return;
+    put('average', fmt(v.reduce(function (a, b) { return a + b; }, 0) / v.length)); put('highest', fmt(Math.max.apply(null, v))); put('lowest', fmt(Math.min.apply(null, v)));
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!active) return;
+    var d = active.dataset, t = table.dataset, c = ctx(active), score = parseFloat(scoreEl.value), max = parseFloat(d.max);
+    if (isNaN(score)) return showError('Enter the score as a number.');
+    if (score < 0 || score > max) return showError('The score must be between 0 and ' + d.max + '.');
+    if (reasonEl.value.trim().length < 5) return showError('Give a reason of at least 5 characters.');
+    showError(''); saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+    fetch('{{ url_for("raw_scores.adjust") }}', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'Accept': 'application/json' },
+      body: JSON.stringify({ student_id: c.student, subject: d.subject, category: d.category, term: t.term,
+                             academic_year: t.year, score: score, reason: reasonEl.value })
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: 'Unexpected reply from the server (' + r.status + '). Reload and try again.' }; });
+    }).then(function (res) {
+      if (!res.ok) return showError(res.error || 'The score could not be saved.');
+      d.score = fmt(res.score); d.max = fmt(res.max);
+      active.classList.remove('blank'); active.classList.add('adjusted');
+      active.innerHTML = '<span class="v"></span>'; active.firstChild.textContent = d.score;
+      active.setAttribute('aria-label', d.categoryLabel + ', ' + d.subjectLabel + ': ' + d.score + ' out of ' + d.max + '. Adjust.');
+      refreshRow(active.closest('tr'), res.row); refreshSummary(res.summary); refreshStats(); addHistory(res.history);
+      dlg.close(); say('Score saved');
+    }).catch(function () { showError('Could not reach the server. Check the connection and try again.'); })
+      .then(function () { saveBtn.disabled = false; saveBtn.textContent = 'Save score'; });
+  });
+
+  function addHistory(h) {
+    var list = document.getElementById('rs-hist-list');
+    if (!list) return;
+    var li = document.createElement('li'), b = document.createElement('strong'), why = document.createElement('span');
+    b.textContent = h.subject + ', ' + h.category + ': '; li.appendChild(b);
+    li.appendChild(document.createTextNode((h.old === 'none' ? 'added ' + h.new : h.old + ' changed to ' + h.new) + ' by ' + h.by + ' on ' + h.when));
+    why.className = 'why'; why.textContent = h.reason; li.appendChild(why);
+    list.insertBefore(li, list.firstChild);
+    document.getElementById('rs-hist-none').hidden = true;
+  }
+})();
+</script>
+{% endblock %}

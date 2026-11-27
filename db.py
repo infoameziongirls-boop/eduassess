@@ -35,17 +35,13 @@ def _drop_all_with_test_default(*args, **kwargs):
 	# Ensure the SQLAlchemy extension has an engine for this app when we
 	# set the DB URI late during tests. This mirrors the logic used in
 	# models.init_db to create a per-app engine so `drop_all` succeeds.
-	try:
-		ext = db
-		if getattr(ext, '_app_engines', None) is not None:
-			options = {'url': app.config['SQLALCHEMY_DATABASE_URI'], **getattr(ext, '_engine_options', {})}
-			try:
-				engine = ext._make_engine(None, options, app)
-				ext._app_engines.setdefault(app, {})[None] = engine
-			except Exception:
-				pass
-	except Exception:
-		pass
+	if app and app.config.get('TESTING'):
+		try:
+			options = {'url': app.config['SQLALCHEMY_DATABASE_URI'], **db._engine_options}
+			engine = db._make_engine(None, options, app)
+			db._app_engines.setdefault(app, {})[None] = engine
+		except Exception:
+			pass
 	return _orig_drop_all(*args, **kwargs)
 
 db.drop_all = _drop_all_with_test_default
@@ -58,17 +54,13 @@ def _create_all_with_test_default(*args, **kwargs):
 		app = None
 	if app and app.config.get('TESTING') and not app.config.get('SQLALCHEMY_DATABASE_URI'):
 		app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
-	try:
-		ext = db
-		if getattr(ext, '_app_engines', None) is not None:
-			options = {'url': app.config['SQLALCHEMY_DATABASE_URI'], **getattr(ext, '_engine_options', {})}
-			try:
-				engine = ext._make_engine(None, options, app)
-				ext._app_engines.setdefault(app, {})[None] = engine
-			except Exception:
-				pass
-	except Exception:
-		pass
+	if app and app.config.get('TESTING'):
+		try:
+			options = {'url': app.config['SQLALCHEMY_DATABASE_URI'], **db._engine_options}
+			engine = db._make_engine(None, options, app)
+			db._app_engines.setdefault(app, {})[None] = engine
+		except Exception:
+			pass
 	return _orig_create_all(*args, **kwargs)
 
 db.create_all = _create_all_with_test_default

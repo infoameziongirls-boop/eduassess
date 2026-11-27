@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raw score statement · {{ scope_label }}</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm 12mm 14mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9ecf0; color: #111; font: 12px/1.4 Georgia, "Times New Roman", serif; }
+
+  .toolbar { position: sticky; top: 0; z-index: 5; background: #0b1623; color: #fff; padding: 10px 20px; display: flex; gap: 16px;
+             align-items: center; flex-wrap: wrap; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  .toolbar button { font: inherit; font-weight: 600; padding: 7px 16px; border: 0; border-radius: 6px; background: #c9a84c; color: #0b1623; cursor: pointer; }
+  .toolbar .note { color: #b9c4d3; }
+  .toolbar .warn { color: #ffd9a8; }
+
+  .page { background: #fff; width: 297mm; min-height: 210mm; margin: 18px auto; padding: 12mm; box-shadow: 0 1px 6px rgba(0,0,0,.18);
+          display: flex; flex-direction: column; }
+  .letterhead { text-align: center; border-bottom: 2px solid #111; padding-bottom: 6px; }
+  .letterhead h1 { margin: 0; font-size: 19px; }
+  .letterhead p { margin: 1px 0 0; font-size: 11px; color: #333; }
+  .doc-title { text-align: center; margin: 10px 0 8px; }
+  .doc-title h2 { margin: 0; font-size: 16px; }
+  .doc-title p { margin: 1px 0 0; color: #333; }
+
+  table.id { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+  table.id td { padding: 2px 0; vertical-align: top; }
+  table.id td.k { width: 14%; color: #444; }
+  table.id td.v { width: 36%; font-weight: 700; }
+
+  table.marks { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.marks th, table.marks td { border: 1px solid #444; padding: 5px 4px; text-align: center; }
+  table.marks th { background: #eef0f3; font-size: 10.5px; }
+  table.marks th small { display: block; font-weight: 400; color: #333; }
+  table.marks .subj { text-align: left; padding-left: 7px; }
+  table.marks td.num { font-size: 13px; }
+  table.marks td.sub { background: #f6f6f6; font-weight: 700; }
+  table.marks td.tot { font-weight: 700; }
+  table.marks td.pct, table.marks th.pct { font-weight: 700; background: #e9f3ef; font-size: 14px; }
+  table.marks tfoot td { font-weight: 700; background: #eef0f3; }
+  .empty-note { border: 1px solid #444; padding: 18px; text-align: center; }
+  .basis { margin: 8px 0 0; font-size: 10.5px; color: #333; }
+
+  .spacer { flex: 1; min-height: 8mm; }
+  .signs { display: grid; grid-template-columns: 1fr 1fr; gap: 40mm; margin-top: 8mm; }
+  .signs div { border-top: 1px solid #111; padding-top: 4px; text-align: center; font-size: 11px; }
+  .issued { margin-top: 6mm; font-size: 10px; color: #444; display: flex; justify-content: space-between; gap: 10px; }
+
+  @media print {
+    body { background: #fff; }
+    .toolbar { display: none; }
+    .page { box-shadow: none; margin: 0; padding: 0; width: auto; min-height: 0; height: 183mm; break-after: page; page-break-after: always; }
+    .page:last-child { break-after: auto; page-break-after: auto; }
+    table.marks th, table.marks td.sub, table.marks td.pct, table.marks th.pct, table.marks tfoot td {
+      -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button type="button" onclick="window.print()">Print</button>
+  <span>{{ statements|length }} statement{{ '' if statements|length == 1 else 's' }} · {{ scope_label }}</span>
+  {% if skipped %}<span class="warn">{{ skipped }} student{{ '' if skipped == 1 else 's' }} without marks for this term {{ 'was' if skipped == 1 else 'were' }} left out.</span>{% endif %}
+  <span class="note">Choose A4 landscape and turn off headers and footers for the cleanest result.</span>
+</div>
+
+{% if not statements %}
+  <div class="page"><div class="empty-note">No marks are recorded for {{ term|term_label }}, {{ year }}, so there is nothing to print.</div></div>
+{% endif %}
+
+{% for st in statements %}
+  {% set s = st.student %}
+  <section class="page">
+    <header class="letterhead">
+      <h1>{{ school.school_name if school and school.school_name else 'School' }}</h1>
+      {% if school and school.school_address %}<p>{{ school.school_address }}</p>{% endif %}
+      {% set contact = [] %}
+      {% if school and school.school_phone %}{% set _ = contact.append('Tel: ' ~ school.school_phone) %}{% endif %}
+      {% if school and school.school_email %}{% set _ = contact.append(school.school_email) %}{% endif %}
+      {% if school and school.school_gps_address %}{% set _ = contact.append('GPS: ' ~ school.school_gps_address) %}{% endif %}
+      {% if contact %}<p>{{ contact|join('   |   ') }}</p>{% endif %}
+    </header>
+
+    <div class="doc-title"><h2>Raw Score Statement</h2><p>{{ term|term_label }}, {{ year }} academic year</p></div>
+
+    <table class="id">
+      <tr><td class="k">Name</td><td class="v">{{ s.full_name() }}</td><td class="k">Student number</td><td class="v">{{ s.student_number }}</td></tr>
+      <tr><td class="k">Class</td><td class="v">{{ s.get_class_display() or '–' }}</td><td class="k">Study area</td><td class="v">{{ s.get_study_area_display() or '–' }}</td></tr>
+      {% if s.student_id_code %}<tr><td class="k">Admission ID</td><td class="v" colspan="3">{{ s.student_id_code }}</td></tr>{% endif %}
+    </table>
+
+    {% if st.rows %}
+      <table class="marks">
+        <thead>
+          <tr>
+            <th class="subj" rowspan="2" scope="col">Subject</th>
+            {% for g in groups[:-1] %}
+              {% if g.has_total %}<th colspan="{{ g.parts|length + 1 }}" scope="colgroup">{{ g.label }}</th>
+              {% else %}<th rowspan="2" scope="col">{{ g.label }}<small>/ {{ g.max|raw_fmt }}</small></th>{% endif %}
+            {% endfor %}
+            <th rowspan="2" scope="col">Total class score<small>/ 400</small></th>
+            <th rowspan="2" scope="col">Class score<small>100%</small></th>
+            <th rowspan="2" scope="col">{{ groups[-1].label }}<small>/ {{ groups[-1].max|raw_fmt }}</small></th>
+            <th class="pct" rowspan="2" scope="col">Final mark<small>100%</small></th>
+          </tr>
+          <tr>
+            {% for g in groups[:-1] if g.has_total %}
+              {% for p in g.parts %}<th scope="col">{{ p.label }}<small>/ {{ p.max|raw_fmt }}</small></th>{% endfor %}
+              <th scope="col">Total<small>/ {{ g.max|raw_fmt }}</small></th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in st.rows %}
+            <tr>
+              <td class="subj">{{ row.display }}</td>
+              {% for g in groups[:-1] %}
+                {% for p in g.parts %}{% set cell = row.cells.get(p.key) %}<td class="num">{{ cell.score|raw_fmt if cell else '–' }}</td>{% endfor %}
+                {% if g.has_total %}{% set sub = row.calc.get(g.key) %}<td class="num sub">{{ sub.score|raw_fmt if sub and sub.score is not none else '–' }}</td>{% endif %}
+              {% endfor %}
+              <td class="num tot">{{ row.total|raw_fmt if row.total is not none else '–' }}</td>
+              <td class="num sub">{{ row.class_pct|raw_fmt if row.class_pct is not none else '–' }}</td>
+              {% set ecell = row.cells.get(groups[-1].parts[0].key) %}<td class="num">{{ ecell.score|raw_fmt if ecell else '–' }}</td>
+              <td class="num pct">{{ row.pct100|raw_fmt if row.pct100 is not none else '–' }}{% if row.grade %}<small style="display:block;font-size:10px;font-weight:600;">{{ row.grade }}</small>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        {% if st.rows|length > 1 %}
+        <tfoot>
+          <tr>
+            <td class="subj">All subjects</td><td colspan="8"></td>
+            <td class="num">{{ st.summary.total|raw_fmt }} <small>/ {{ st.summary.max|raw_fmt }}</small></td>
+            <td class="num">{{ st.summary.avg_class|raw_fmt if st.summary.avg_class is not none else '–' }}</td>
+            <td></td>
+            <td class="num">{{ st.summary.avg100|raw_fmt if st.summary.avg100 is not none else '–' }} <small>avg</small></td>
+          </tr>
+        </tfoot>
+        {% endif %}
+      </table>
+      <p class="basis">Marks are shown as recorded. Total class score is Individual Assessments + Group Project + Practical + Mid Sem (out of 400); the final mark is half the class score (as a percentage) plus half the exam score.
+        A dash means no mark has been recorded.</p>
+    {% else %}
+      <div class="empty-note">No marks are recorded for this student in {{ term|term_label }}, {{ year }}.</div>
+    {% endif %}
+
+    <div class="spacer"></div>
+    <div class="signs"><div>Administrator</div><div>Headmaster / Headmistress</div></div>
+    <div class="issued"><span>Issued by {{ issued_by }}</span><span>{{ issued_on.strftime('%d %B %Y') }}</span></div>
+  </section>
+{% endfor %}
+
+</body>
+</html>
