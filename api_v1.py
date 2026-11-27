@@ -4,6 +4,7 @@ from functools import wraps
 
 from flask import Blueprint, current_app, g, jsonify, request
 from flask_login import login_required, current_user
+from sqlalchemy.exc import IntegrityError
 
 from db import db
 from models import APIKey, Student, Assessment, Quiz, QuizAttempt, Setting, optional_name
@@ -190,14 +191,9 @@ def _upsert_assessment(payload, student):
     max_score = payload.get('max_score')
     default_max = current_app.config.get('CATEGORY_MAX_SCORES', {}).get(category, 100.0)
 
-    assessment = Assessment.query.filter_by(
-        student_id=student.id,
-        category=category,
-        subject=subject,
-        term=term,
-        academic_year=academic_year,
-        session=session_value,
-    ).first()
+    assessment = Assessment.find_active_slot(
+        student.id, subject, category, term, academic_year, session_value,
+    )
 
     status = 'updated' if assessment else 'created'
 
@@ -551,7 +547,14 @@ def create_assessment():
         return jsonify({'success': False, 'errors': errors}), 422
 
     assessment, status = _upsert_assessment(payload, student)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            'success': False,
+            'errors': ['An active mark already exists for this student/category period.'],
+        }), 409
     _invalidate_incomplete_assessments_cache()
 
     return jsonify({
@@ -601,7 +604,17 @@ def bulk_assessments():
             'assessment_id': assessment.id,
         })
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            'success': False,
+            'successful': 0,
+            'failed': len(results),
+            'errors': ['An active mark already exists for one of the submitted category periods.'],
+            'results': [],
+        }), 409
     _invalidate_incomplete_assessments_cache()
 
     return jsonify({

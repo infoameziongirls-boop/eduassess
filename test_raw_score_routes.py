@@ -23,6 +23,7 @@ def test_raw_score_row_calculations_match_template():
             category=category,
             score=score,
             max_score=100,
+            session=None,
             get_subject_display=lambda: 'Mathematics',
         )
         for index, (category, score) in enumerate(scores.items(), start=1)
@@ -46,6 +47,7 @@ def test_missing_group_subtotals_stay_blank():
         category='end_term',
         score=85,
         max_score=100,
+        session=None,
         get_subject_display=lambda: 'Mathematics',
     )
 

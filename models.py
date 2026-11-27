@@ -8,7 +8,7 @@ import hashlib
 from db import db, redact_database_url
 from flask_login import UserMixin
 from sqlalchemy.exc import OperationalError
-from sqlalchemy import inspect, text
+from sqlalchemy import Index, func, inspect, or_, text
 import json
 
 def utcnow():
@@ -510,6 +510,44 @@ class Assessment(db.Model):
 
     def __repr__(self):
         return f"<Assessment {self.category} - {self.subject}: {self.score}/{self.max_score}>"
+
+
+    @classmethod
+    def find_active_slot(cls, student_id, subject, category, term, academic_year, session,
+                         exclude_id=None):
+        query = (
+            cls.query
+            .filter(
+                cls.student_id == student_id,
+                cls.subject == subject,
+                cls.category == category,
+                func.coalesce(cls.term, '') == (term or ''),
+                func.coalesce(cls.academic_year, '') == (academic_year or ''),
+                func.coalesce(cls.session, '') == (session or ''),
+                or_(cls.archived.is_(False), cls.archived.is_(None)),
+            )
+        )
+        if exclude_id is not None:
+            query = query.filter(cls.id != exclude_id)
+        return query.order_by(
+            cls.date_recorded.is_(None).asc(),
+            cls.date_recorded.desc(),
+            cls.id.desc(),
+        ).first()
+
+
+Index(
+    'uq_assessments_active_slot',
+    Assessment.student_id,
+    Assessment.subject,
+    Assessment.category,
+    func.coalesce(Assessment.term, ''),
+    func.coalesce(Assessment.academic_year, ''),
+    func.coalesce(Assessment.session, ''),
+    unique=True,
+    sqlite_where=or_(Assessment.archived.is_(False), Assessment.archived.is_(None)),
+    postgresql_where=or_(Assessment.archived.is_(False), Assessment.archived.is_(None)),
+)
 
 
 class APIKey(db.Model):

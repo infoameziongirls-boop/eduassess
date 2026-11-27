@@ -34,7 +34,8 @@ from flask_migrate import Migrate
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_caching import Cache
-from sqlalchemy.exc import SQLAlchemyError, OperationalError, DBAPIError
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError, OperationalError, DBAPIError
 from sqlalchemy.orm import joinedload, selectinload
 from wtforms import (StringField, PasswordField, FloatField,
                      SelectField as _WTSelectField,
@@ -3642,52 +3643,58 @@ def new_assessment():
             flash('You do not have permission to create assessments for this student.', 'danger')
             abort(403)
 
-        # archived=False: an archived assessment must not block re-entry.
-        # Without this filter, a teacher who archives a mistaken entry (or
-        # an admin who archives one on their behalf) gets told the record
-        # "already exists" on every attempt to re-enter it, even though it
-        # is invisible everywhere else in the app (dashboards, student
-        # view, exports all filter archived=False) — so there is no way
-        # to see or recover it, only a block on creating a fresh one.
-        if Assessment.query.filter_by(
-                student_id=student.id, category=form.category.data,
-                subject=form.subject.data, term=form.term.data,
-                academic_year=form.academic_year.data,
-                session=form.session.data,
-                teacher_id=current_user.id,
-                archived=False).first():
-            flash('Assessment already exists for this student/category/term.', 'warning')
-            return redirect(url_for('student_view', student_id=student.id))
-
         cat       = form.category.data
         max_score = app.config['CATEGORY_MAX_SCORES'].get(cat, 100.0)
         if form.score.data > max_score:
             flash(f'Score cannot exceed {max_score}', 'danger')
             return redirect(url_for('new_assessment'))
 
-        a = Assessment(
+        existing = Assessment.find_active_slot(
+            student.id, form.subject.data, cat, form.term.data,
+            form.academic_year.data, form.session.data,
+        )
+        if existing and not (
+                current_user.is_teacher() and existing.teacher_id == current_user.id):
+            flash(
+                'This category already has a mark for this period. '
+                'Only the teacher who recorded it can update it here.',
+                'warning',
+            )
+            return redirect(url_for('student_view', student_id=student.id))
+
+        updated = existing is not None
+        a = existing or Assessment(
             student=student, category=cat,
             subject=form.subject.data,
             class_name=form.class_name.data or student.class_name,
-            score=float(form.score.data), max_score=max_score,
             term=form.term.data, academic_year=form.academic_year.data,
             session=form.session.data,
-            assessor=form.assessor.data or current_user.username,
-            # None (not current_user.id) when an admin enters this on a
-            # teacher's behalf — matches the convention already used by
-            # the bulk importers. Stamping the admin's own id here was
-            # what made admin-entered scores invisible on teacher-scoped
-            # trackers below: they'd be attributed to an account that
-            # isn't a teacher at all, rather than to no one in particular.
             teacher_id=(current_user.id if current_user.is_teacher() else None),
-            comments=form.comments.data,
         )
-        db.session.add(a)
+        a.class_name = form.class_name.data or student.class_name
+        a.score = float(form.score.data)
+        a.max_score = max_score
+        a.assessor = form.assessor.data or current_user.username
+        a.comments = form.comments.data
+        if not updated:
+            db.session.add(a)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            flash(
+                'This category already has a mark for this period. '
+                'Reload the record before trying again.',
+                'warning',
+            )
+            return redirect(url_for('student_view', student_id=student.id))
         cache.delete("incomplete_assessments")
-        db.session.commit()
-        log_activity(current_user, 'create_assessment',
-                     f'Created assessment for {student.full_name()}')
-        flash(f'Assessment saved for {student.full_name()}', 'success')
+        log_activity(current_user, 'edit_assessment' if updated else 'create_assessment',
+                     f'{"Updated" if updated else "Created"} assessment for {student.full_name()}')
+        flash(
+            f'Assessment {"updated" if updated else "saved"} for {student.full_name()}',
+            'success',
+        )
         return redirect(url_for('student_view', student_id=student.id))
 
     # Re-display the chosen student in the search box after a failed submit.
@@ -3765,6 +3772,16 @@ def assessment_edit(assessment_id):
         if form.score.data > max_score:
             flash(f'Score cannot exceed {max_score}', 'danger')
             return redirect(url_for('assessment_edit', assessment_id=assessment_id))
+        conflict = Assessment.find_active_slot(
+            a.student_id, form.subject.data, cat, form.term.data,
+            form.academic_year.data, form.session.data, exclude_id=a.id,
+        )
+        if conflict:
+            flash(
+                'Another mark already exists for this student, subject, category and period.',
+                'warning',
+            )
+            return redirect(url_for('assessment_edit', assessment_id=assessment_id))
         a.category     = cat
         a.subject      = form.subject.data
         a.class_name   = form.class_name.data
@@ -3776,7 +3793,16 @@ def assessment_edit(assessment_id):
         a.assessor     = form.assessor.data
         a.comments     = form.comments.data
         cache.delete("incomplete_assessments")
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            flash(
+                'Another mark was recorded for this category while you were editing. '
+                'Reload and try again.',
+                'warning',
+            )
+            return redirect(url_for('assessment_edit', assessment_id=assessment_id))
         log_activity(current_user, 'edit_assessment',
                      f'Edited assessment for {a.student.full_name()}')
         flash('Assessment updated', 'success')
@@ -6392,13 +6418,9 @@ def import_excel():
                     if not student:
                         errors.append(f"Student {student_identifier or 'Unknown'} not found")
                         continue
-                    if Assessment.query.filter_by(
-                            student_id=student.id,
-                            category=data['category'],
-                            subject=data['subject'],
-                            term=data['term'],
-                            academic_year=data.get('academic_year'),
-                            session=data['session']).first():
+                    if Assessment.find_active_slot(
+                            student.id, data['subject'], data['category'],
+                            data['term'], data.get('academic_year'), data['session']):
                         errors.append(f"Assessment already exists for {student_identifier or 'Unknown'}")
                         continue
                     db.session.add(Assessment(
@@ -6630,7 +6652,7 @@ def import_class_scoresheet():
                     Assessment.term == term,
                     Assessment.academic_year == academic_year,
                     Assessment.session == session,
-                    Assessment.archived == False,
+                    or_(Assessment.archived.is_(False), Assessment.archived.is_(None)),
                 ).all()
                 existing_map = {(a.student_id, a.category): a for a in existing_assessments}
 
@@ -6664,6 +6686,12 @@ def import_class_scoresheet():
 
                     if existing:
                         if update_existing:
+                            if current_user.is_teacher() and existing.teacher_id != current_user.id:
+                                errors.append(
+                                    f"{identifier}: only the teacher who recorded {category} "
+                                    "can update it"
+                                )
+                                continue
                             existing.score = float(score)
                             existing.max_score = max_score
                             existing.assessor = current_user.username

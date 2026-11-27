@@ -315,7 +315,8 @@ def _rows_from_records(records):
     for a in records:                       # newest first; strict '>' keeps the newest on ties
         bucket = per_subject.setdefault(a.subject, {'all': [], 'best': {}, 'count': {}, 'first': a})
         bucket['all'].append(a)
-        bucket['count'][a.category] = bucket['count'].get(a.category, 0) + 1
+        count_key = (a.category, a.session or '')
+        bucket['count'][count_key] = bucket['count'].get(count_key, 0) + 1
         current = bucket['best'].get(a.category)
         if current is None or float(a.score or 0) > float(current.score or 0):
             bucket['best'][a.category] = a
@@ -327,7 +328,9 @@ def _rows_from_records(records):
             a = bucket['best'].get(cat)
             if a is not None:
                 cells[cat] = {'id': a.id, 'score': float(a.score or 0),
-                              'max': a.max_score or _max_for(cat), 'count': bucket['count'][cat]}
+                              'max': a.max_score or _max_for(cat),
+                              'count': bucket['count'][(cat, a.session or '')],
+                              'session': a.session}
         if not cells:
             continue
 
@@ -343,7 +346,7 @@ def _rows_from_records(records):
             }
         rows.append({
             'subject': subject, 'display': bucket['first'].get_subject_display(),
-            'cells': cells, 'calc': calc,
+            'cells': cells, 'calc': calc, 'session': bucket['first'].session,
             'total': result['class_total'] if result else None, 'total_max': CLASS_TOTAL_MAX,
             'class_pct': result['class_pct'] if result else None,
             'entered': len(cells),
@@ -512,6 +515,7 @@ def adjust():
     category = str(data.get('category') or '').strip()
     term = str(data.get('term') or '').strip()
     year = str(data.get('academic_year') or '').strip()
+    session_value = str(data.get('session') or '').strip() or None
     reason = re.sub(r'\s+', ' ', str(data.get('reason') or '')).strip()
 
     if category not in RAW_SCORE_CATEGORIES:
@@ -534,44 +538,39 @@ def adjust():
     if student is None:
         return _fail('That student no longer exists.', 404)
 
-    existing = (Assessment.query
-                .filter(Assessment.student_id == student.id,
-                        Assessment.subject == subject,
-                        Assessment.category == category,
-                        Assessment.term == term,
-                        Assessment.academic_year == year,
-                        _not_archived())
-                .order_by(Assessment.date_recorded.desc(), Assessment.id.desc())
-                .all())
+    existing = Assessment.find_active_slot(
+        student.id, subject, category, term, year, session_value,
+    )
 
-    max_score = float(existing[0].max_score or _max_for(category)) if existing else _max_for(category)
+    max_score = float(existing.max_score or _max_for(category)) if existing else _max_for(category)
     if new_score < 0 or new_score > max_score:
         return _fail(f'The score must be between 0 and {max_score:g}.')
 
     try:
         if existing:
-            old_score = max(float(a.score or 0) for a in existing)   # the value shown on screen
-            if abs(old_score - new_score) < 1e-9 and all(
-                    abs(a.score - new_score) < 1e-9 for a in existing):
+            old_score = float(existing.score or 0)
+            if abs(old_score - new_score) < 1e-9:
                 return _fail('That is already the recorded score.')
-            for a in existing:
-                a.score = new_score
-            target = existing[0]
+            existing.score = new_score
+            target = existing
         else:
             # Only fill blanks for a subject the student already has marks in.
             has_subject = (Assessment.query
                            .filter(Assessment.student_id == student.id,
-                                   Assessment.subject == subject, _not_archived())
+                                   Assessment.subject == subject,
+                                   Assessment.term == term,
+                                   Assessment.academic_year == year,
+                                   _not_archived())
+                           .order_by(Assessment.date_recorded.desc(), Assessment.id.desc())
                            .first())
             if has_subject is None:
                 return _fail('This student has no marks in that subject.')
             old_score = None
-            setting = _setting()
             target = Assessment(
                 student_id=student.id, category=category, subject=subject,
                 class_name=student.class_name, score=new_score, max_score=max_score,
                 term=term, academic_year=year,
-                session=(has_subject.session or (setting.current_session if setting else None)),
+                session=session_value if session_value is not None else has_subject.session,
                 assessor=current_user.username, teacher_id=None,
             )
             db.session.add(target)

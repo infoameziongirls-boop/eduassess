@@ -1,6 +1,8 @@
 import os
 import sys
 import pytest
+from flask import g
+from sqlalchemy.exc import IntegrityError
 
 # Ensure the application root is on the import path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -58,6 +60,7 @@ def create_admin_user():
 
 
 def login_as(client, user):
+    g.pop('_login_user', None)
     with client.session_transaction() as sess:
         sess['_user_id'] = str(user.id)
         sess['_fresh'] = True
@@ -98,6 +101,142 @@ def test_teacher_can_delete_assessment(client):
     assert response.status_code == 302
     assert response.headers['Location'].endswith(f'/students/{student.id}')
     assert db.session.get(Assessment, assessment.id) is None
+
+
+def test_teacher_can_update_owned_mark_without_creating_duplicates(client, monkeypatch):
+    class_name = app.config['CLASS_LEVELS'][0][0]
+    monkeypatch.setitem(app.config, 'STUDY_AREA_SUBJECTS', {})
+    student = Student(
+        student_number='STU_SLOT',
+        first_name='Slot',
+        last_name='Tester',
+        class_name=class_name,
+        study_area='mathematics',
+    )
+    teacher = User(
+        username='slot_teacher',
+        password_hash='x',
+        role='teacher',
+        subject='mathematics',
+        class_name=class_name,
+    )
+    teacher.set_classes_list([class_name])
+    other_teacher = User(
+        username='other_slot_teacher',
+        password_hash='x',
+        role='teacher',
+        subject='mathematics',
+        class_name=class_name,
+    )
+    other_teacher.set_classes_list([class_name])
+    db.session.add_all([student, teacher, other_teacher])
+    db.session.commit()
+
+    assessment = Assessment(
+        student_id=student.id,
+        category='ica1',
+        subject='mathematics',
+        class_name=class_name,
+        score=20,
+        max_score=50,
+        term='term1',
+        academic_year='2024-2025',
+        session='First Term',
+        teacher_id=teacher.id,
+    )
+    db.session.add(assessment)
+    db.session.commit()
+
+    form_data = {
+        'student_name': student.student_number,
+        'category': 'ica1',
+        'subject': 'mathematics',
+        'class_name': class_name,
+        'score': '35',
+        'max_score': '50',
+        'term': 'term1',
+        'academic_year': '2024-2025',
+        'session': 'First Term',
+        'assessor': teacher.username,
+    }
+
+    login_as(client, teacher)
+    owner_response = client.post('/assessments/new', data=form_data)
+    assert owner_response.status_code == 302
+    assert db.session.query(Assessment).filter_by(
+        student_id=student.id, subject='mathematics', category='ica1',
+        term='term1', academic_year='2024-2025', session='First Term',
+        archived=False,
+    ).count() == 1
+    assert db.session.get(Assessment, assessment.id).score == 35
+
+    form_data['score'] = '40'
+    login_as(client, other_teacher)
+    assert other_teacher.id != teacher.id
+    assert db.session.get(Assessment, assessment.id).teacher_id == teacher.id
+    with client.session_transaction() as sess:
+        assert sess['_user_id'] == str(other_teacher.id)
+    other_response = client.post('/assessments/new', data=form_data)
+    assert other_response.status_code == 302
+    assert db.session.query(Assessment).filter_by(
+        student_id=student.id, subject='mathematics', category='ica1',
+        term='term1', academic_year='2024-2025', session='First Term',
+        archived=False,
+    ).count() == 1
+    assert db.session.get(Assessment, assessment.id).score == 35
+
+
+def test_active_assessment_slot_is_unique_and_archived_slot_can_be_reused(client):
+    student = create_student(
+        first_name='Unique',
+        last_name='Slot',
+        student_number='STU_UNIQUE_SLOT',
+        reference_number='REF_UNIQUE_SLOT',
+    )
+    original = Assessment(
+        student_id=student.id,
+        category='ica1',
+        subject='mathematics',
+        class_name='Form 1',
+        score=20,
+        max_score=50,
+        term=None,
+        academic_year=None,
+        session=None,
+    )
+    db.session.add(original)
+    db.session.commit()
+
+    duplicate = Assessment(
+        student_id=student.id,
+        category='ica1',
+        subject='mathematics',
+        class_name='Form 1',
+        score=25,
+        max_score=50,
+        term='',
+        academic_year='',
+        session='',
+    )
+    db.session.add(duplicate)
+    with pytest.raises(IntegrityError):
+        db.session.commit()
+    db.session.rollback()
+
+    original = db.session.get(Assessment, original.id)
+    original.archived = True
+    db.session.add(Assessment(
+        student_id=student.id,
+        category='ica1',
+        subject='mathematics',
+        class_name='Form 1',
+        score=25,
+        max_score=50,
+    ))
+    db.session.commit()
+    assert Assessment.query.filter_by(
+        student_id=student.id, category='ica1', archived=False,
+    ).count() == 1
 
 
 def test_student_login_get_shows_form(client):

@@ -231,17 +231,23 @@ def sync_assessment():
             return jsonify({'ok': True, 'status': 'duplicate',
                             'message': 'Assessment was already synchronized.'})
 
-        matches = Assessment.query.filter_by(
-            student_id=student.id, category=category, subject=subject, term=term,
-            academic_year=year, session=session_, teacher_id=tid, archived=False).all()
-        if matches:
-            duplicate = next((a for a in matches
-                              if a.score == score and a.max_score == max_score), None)
-            if not duplicate:
+        existing = Assessment.find_active_slot(
+            student.id, subject, category, term, year, session_,
+        )
+        if existing:
+            if existing.score == score and existing.max_score == max_score:
+                assessment = existing
+                status = 'duplicate'
+            elif current_user.is_teacher() and existing.teacher_id == current_user.id:
+                existing.score = score
+                existing.max_score = max_score
+                existing.assessor = assessor
+                existing.comments = comments
+                assessment = existing
+                status = 'updated'
+            else:
                 return _err('An assessment already exists for this period. '
                             'The existing result was not changed.', 409)
-            assessment = duplicate
-            status = 'duplicate'
         else:
             assessment = Assessment(
                 student=student, category=category, subject=subject,
@@ -263,15 +269,21 @@ def sync_assessment():
             raise RuntimeError('Application cache is not configured')
         for backend in cache_backends.values():
             backend.delete('incomplete_assessments')
-        if status == 'created':
+        if status in ('created', 'updated'):
             log_activity(current_user, 'offline_sync_assessment',
-                         f'created {category} for {student.full_name()}')
+                         f'{status} {category} for {student.full_name()}')
     except IntegrityError:
         db.session.rollback()
         receipt = OfflineSubmission.query.filter_by(submission_id=submission_id).first()
         if receipt and _receipt_matches(receipt, 'assessment', payload_hash):
             return jsonify({'ok': True, 'status': 'duplicate',
                             'message': 'Assessment was already synchronized.'})
+        existing = Assessment.find_active_slot(
+            student.id, subject, category, term, year, session_,
+        )
+        if existing:
+            return _err('An assessment already exists for this period. '
+                        'Reload the record before retrying.', 409)
         current_app.logger.exception('offline assessment sync hit a database constraint')
         return _err('Server could not save this entry. It will be retried.', 500)
     except SQLAlchemyError:
