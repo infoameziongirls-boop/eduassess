@@ -257,7 +257,7 @@ table.at{width:100%;border-collapse:separate;border-spacing:0;min-width:800px}
   <div class="folder-empty">
     <div class="folder-ico">🗄</div>
     <div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px;">Archive is empty</div>
-    <p style="font-size:13px;max-width:320px;margin:0 auto;">Archived assessments will appear here, organized by class, once a term is archived from <a href="{{ url_for('admin_settings') }}" style="color:var(--brand);">Settings</a>.</p>
+    <p style="font-size:13px;max-width:320px;margin:0 auto;">Archived assessments will appear here, organized by class, once a semester is archived from <a href="{{ url_for('admin_settings') }}" style="color:var(--brand);">Settings</a>.</p>
   </div>
   {% endif %}
 </div>
@@ -282,7 +282,7 @@ table.at{width:100%;border-collapse:separate;border-spacing:0;min-width:800px}
 </div>
 
 {% elif view_level == 'terms' %}
-<!-- ===== LEVEL 3: SEMESTER/TERM FOLDERS (within a class + year) ===== -->
+<!-- ===== LEVEL 3: SEMESTER FOLDERS (within a class + year) ===== -->
 <div class="a3">
   <div class="sh">
     <span class="sh-t"><i class="ti ti-calendar-event" aria-hidden="true" style="margin-right:5px"></i>{{ selected_class }} · {{ selected_year }} — Browse by Semester</span>
@@ -376,7 +376,7 @@ table.at{width:100%;border-collapse:separate;border-spacing:0;min-width:800px}
             <th>Class</th>
             <th onclick="srt(5)">Score</th>
             <th>Grade</th>
-            <th>Term</th>
+            <th>Semester</th>
             <th onclick="srt(8)">Year</th>
             <th>Assessor</th>
             <th onclick="srt(10)">Archived</th>
@@ -399,7 +399,7 @@ table.at{width:100%;border-collapse:separate;border-spacing:0;min-width:800px}
             <td>{{ assessment.class_name }}</td>
             <td><div class="score-v">{{ assessment.score }}</div><div class="score-pct">{{ '%.1f'|format(assessment.get_percentage()) }}%</div></td>
             <td class="grade">{{ assessment.get_grade_letter() }}</td>
-            <td>{{ assessment.term }}</td>
+            <td>{{ dict(config.TERMS).get(assessment.term, assessment.term or '—') }}</td>
             <td>{{ assessment.academic_year }}</td>
             <td>{{ assessment.assessor or 'N/A' }}</td>
             <td class="dt">{{ assessment.date_recorded.strftime('%d %b %Y') }}</td>

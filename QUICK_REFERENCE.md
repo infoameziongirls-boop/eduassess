@@ -9,7 +9,7 @@ You now have three major admin features:
 **What it does**: Advance all students from one class to the next  
 **Features**:
 - Select source class from card grid
-- Configure target year/term
+- Configure target year/semester
 - Option to archive previous assessments
 - Promotion history tracking
 - Audit logging
@@ -44,10 +44,10 @@ You now have three major admin features:
 **What it does**: Manage archived assessment records  
 **Features**:
 - Search by student name/number
-- Filter by subject, class, term, year
+- Filter by subject, class, semester, year
 - Restore individual or bulk records
 - Delete archived records
-- Term-based summary view
+- Semester-based summary view
 - KPI dashboard
 
 **Location in app**:
@@ -155,7 +155,7 @@ These are used by the features (in app config):
 |---------|---------|---------|
 | CLASS_LEVELS | ['Form 1', 'Form 2', 'Form 3'] | Available classes |
 | LEARNING_AREAS | ['Math', 'Science', ...] | Available subjects |
-| TERMS | [('term1', 'Term 1'), ...] | Term options |
+| TERMS | [('term1', 'Semester 1'), ...] | Semester options |
 | ASSESSMENTS_PER_PAGE | 50 | Archive pagination |
 | ASSESSMENT_WEIGHTS | {...} | Grade calculation |
 

@@ -15,14 +15,14 @@ All integration steps have been successfully completed, tested, and verified. Th
 - Replaced `assessments_archived()` function with enhanced version supporting:
   - **Admin-only access** via `@admin_required` decorator
   - **Full-text search** on student names (first_name, last_name, student_number)
-  - **Multi-field filtering**: subject, class_name, term, academic_year
-  - **Term grouping** with summary cards (count, student count per term)
+  - **Multi-field filtering**: subject, class_name, semester, academic_year
+  - **Semester grouping** with summary cards (count, student count per semester)
   - **KPI statistics**: total_archived, archived_students, archived_terms, last_archive_date
   - **Pagination** with orphaned record filtering (prevents template errors)
   
 **Template**: [archive_view.html](templates/archive_view.html)
 - Dark hero with 4 KPI badges
-- Term-grouped summary cards with clickable tabs
+- Semester-grouped summary cards with clickable tabs
 - Advanced search/filter bar with multi-select dropdowns
 - Paginated table with per-row restore/delete buttons
 - Bulk-action bar for select-all, bulk restore, bulk delete operations
@@ -48,16 +48,16 @@ class_completion            # {cls: percent}
 current_academic_year       # e.g. '2024-2025'
 current_term                # e.g. 'term1'
 next_academic_year          # Computed: '2025-2026'
-terms                       # Config term list
+terms                       # Config semester list
 promotion_history           # Recent promotion logs
 now                         # Current datetime
 ```
 
 **Template** ([promote_class.html](templates/promote_class.html)):
-- Dark-navy hero banner with live KPI strip (total students, forms, year, term)
+- Dark-navy hero banner with live KPI strip (total students, forms, year, semester)
 - Responsive class card grid (self-select with gold check animation)
 - Floating selection counter bar that anchors to configuration panel
-- Promotion form section: new year, new term, archive toggle
+- Promotion form section: new year, new semester, archive toggle
 - Warnings block listing what the operation does
 - Promotion history table at footer (paginated, sortable)
 
@@ -74,7 +74,7 @@ now                         # Current datetime
 
 **Backend** ([promotion_routes.py](promotion_routes.py#L298)):
 - Builds merit list with per-student statistics
-- Supports filtering by class/subject/term (view modes: all, by class, by subject, by form)
+- Supports filtering by class/subject/semester (view modes: all, by class, by subject, by form)
 - Ensures all required fields present in merit items:
   - `top_subjects`: list of top performing subjects
   - `trend`: 'up' | 'down' | 'same'
@@ -89,7 +89,7 @@ learning_areas              # Config subjects
 terms                       # Config terms
 selected_class              # Currently filtered class
 selected_subject            # Currently filtered subject
-selected_term               # Currently filtered term
+selected_term               # Currently filtered semester
 selected_class_label        # Human label for display
 current_academic_year       # e.g. '2024-2025'
 subjects                    # Available subjects list
@@ -180,7 +180,7 @@ POST    /admin/archive-term               → archive_term
 4. Floating bar shows selection count
 5. Scroll to configuration panel:
    - Select target academic year
-   - Select target term
+   - Select target semester
    - Toggle archive previous assessments
    - Review warnings checklist
 6. Type "CONFIRM" in confirmation field
@@ -200,8 +200,8 @@ POST    /admin/archive-term               → archive_term
 1. Navigate to Admin Settings → "View Archive"
 2. Or directly: `http://app/assessments/archived`
 3. Use search bar to find student by name/number
-4. Filter by subject, class, term, academic year
-5. Click term summary cards to group by period
+4. Filter by subject, class, semester, academic year
+5. Click semester summary cards to group by period
 6. Per-row restore (↩️) or delete (🗑️) buttons
 7. Bulk actions: Select All → Restore Many / Delete Many
 8. Pagination controls for large datasets

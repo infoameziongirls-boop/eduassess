@@ -6,7 +6,7 @@
 - [x] **app.py** - Archive route implemented (line 1664)
   - [x] Admin-only access with @admin_required decorator
   - [x] Search and filtering support
-  - [x] Term grouping and pagination
+  - [x] Semester grouping and pagination
   - [x] KPI statistics (total_archived, archived_students, archived_terms, last_archive_date)
 
 - [x] **promotion_routes.py** - Promotion & merit features (lines 147, 298)
@@ -33,7 +33,7 @@
 
 - [x] **archive_view.html** - Archive management UI
   - [x] Hero with archive KPIs
-  - [x] Term summary cards
+  - [x] Semester summary cards
   - [x] Advanced search/filter
   - [x] Paginated table with actions
   - [x] Bulk operation support
@@ -53,7 +53,7 @@
 - [x] GET `/assessments/archived` - Archive management
 - [x] POST `/assessments/<id>/archive` - Archive record
 - [x] POST `/assessments/<id>/unarchive` - Restore record
-- [x] POST `/admin/archive-term` - Archive by term
+- [x] POST `/admin/archive-term` - Archive by semester
 
 ### Database & Models
 - [x] Assessment model has `archived` field
@@ -121,7 +121,7 @@
    - [ ] Admin Settings → "View Archive" button
    - [ ] Archive page loads with statistics
    - [ ] Search bar finds students
-   - [ ] Filters work (subject, class, term, year)
+   - [ ] Filters work (subject, class, semester, year)
    - [ ] Restore button restores records
    - [ ] Delete button removes records
    - [ ] Bulk operations work

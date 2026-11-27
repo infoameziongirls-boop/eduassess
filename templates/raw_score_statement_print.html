@@ -62,7 +62,7 @@
 <div class="toolbar">
   <button type="button" onclick="window.print()">Print</button>
   <span>{{ statements|length }} statement{{ '' if statements|length == 1 else 's' }} · {{ scope_label }}</span>
-  {% if skipped %}<span class="warn">{{ skipped }} student{{ '' if skipped == 1 else 's' }} without marks for this term {{ 'was' if skipped == 1 else 'were' }} left out.</span>{% endif %}
+  {% if skipped %}<span class="warn">{{ skipped }} student{{ '' if skipped == 1 else 's' }} without marks for this semester {{ 'was' if skipped == 1 else 'were' }} left out.</span>{% endif %}
   <span class="note">Choose A4 landscape and turn off headers and footers for the cleanest result.</span>
 </div>
 

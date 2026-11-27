@@ -218,7 +218,9 @@ class ClassScoreSheetImporter:
         'gp2': ('gp2', 'gp 2', 'group project/research 2', 'group project 2'),
         'practical': ('practical', 'practical portfolio'),
         'mid_term': ('mid term', 'mid-term', 'mid semester exam', 'mid-semester exam', 'mid term exam', 'mid-term exam'),
-        'end_term': ('end term', 'end of term', 'end term exam', 'end of term exam'),
+        'end_term': ('end term', 'end of term', 'end term exam', 'end of term exam',
+                     'end semester', 'end of semester', 'end semester exam',
+                     'end of semester exam'),
     }
 
     # Order used when a category can't be matched by header text (fallback
@@ -299,7 +301,7 @@ class ClassScoreSheetImporter:
             if not category_cols:
                 raise ValueError(
                     'No recognizable category columns found (ICA1, ICA2, ICP1, '
-                    'ICP2, GP1, GP2, Practical, Mid Term, End Term).'
+                    'ICP2, GP1, GP2, Practical, Mid-Semester, End Semester).'
                 )
 
             students = []
@@ -468,14 +470,14 @@ def create_default_template(output_path):
 
     ws['A1'] = "SCHOOL:"
     ws['A2'] = "SUBJECT:"
-    ws['A3'] = "TERM/YEAR:"
+    ws['A3'] = "SEMESTER/YEAR:"
     ws['A4'] = "FORM:"
 
     headers = [
         "Serial Number", "Name of Students", "Ref. Id", "Study Area",
         "ICA1", "ICA2", "SUB TOTAL (I.C.A.)", "ICP1", "ICP2", "SUB TOTAL TEST(C.P)",
-        "GP1", "GP2", "SUB TOTAL (G.P)", "Practical", "Mid Term", "Total Class",
-        "%", "AVG. CLASS", "End Term", "AVG. EXAMS SC.", "Total 50 + 50",
+        "GP1", "GP2", "SUB TOTAL (G.P)", "Practical", "Mid-Semester", "Total Class",
+        "%", "AVG. CLASS", "End Semester", "AVG. EXAMS SC.", "Total 50 + 50",
         "GPA", "Grade", None, "INSTRUCTIONS"
     ]
     for idx, header in enumerate(headers, start=1):
@@ -557,7 +559,7 @@ def create_class_scoresheet_template(output_path, students=None, subject_label=N
         ('ica1', 'ICA1'), ('ica2', 'ICA2'),
         ('icp1', 'ICP1'), ('icp2', 'ICP2'),
         ('gp1', 'GP1'), ('gp2', 'GP2'),
-        ('practical', 'Practical'), ('mid_term', 'Mid Term'), ('end_term', 'End Term'),
+        ('practical', 'Practical'), ('mid_term', 'Mid-Semester'), ('end_term', 'End Semester'),
     ]
     categories = [(key, (category_labels or {}).get(key, label))
                   for key, label in default_categories]

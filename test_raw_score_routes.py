@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from raw_score_routes import _rows_from_records
+from raw_score_routes import _rows_from_records, term_label
 from template_updater import calculate_scores_from_template
 
 
@@ -55,3 +55,8 @@ def test_missing_group_subtotals_stay_blank():
 
     assert row['calc']['ica'] == {'score': None, 'n': 0}
     assert row['calc']['gp'] == {'score': None, 'n': 0}
+
+
+def test_term_label_uses_semester_wording():
+    assert term_label('term1') == 'Semester 1'
+    assert term_label('First Term') == 'First Semester'

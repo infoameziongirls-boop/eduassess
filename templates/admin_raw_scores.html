@@ -191,7 +191,7 @@
   </div>
 
   <form class="rs-card rs-filters" id="rs-filter-form" method="get" action="{{ url_for('raw_scores.index') }}">
-    <div><label for="rs-term">Term</label>
+    <div><label for="rs-term">Semester</label>
       <select id="rs-term" name="term" data-auto>{% for t in terms %}<option value="{{ t }}" {{ 'selected' if t == term }}>{{ t|term_label }}</option>{% endfor %}</select></div>
     <div><label for="rs-year">Academic year</label>
       <select id="rs-year" name="academic_year" data-auto>{% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}</select></div>
@@ -273,7 +273,7 @@
         </div>
         <div class="rs-note"><span>Marks shown are the final mark (out of 100). Select a student's name for their full statement, or a subject heading for that subject's raw marks.</span></div>
       {% else %}
-        <div class="rs-empty"><strong>No marks recorded</strong>There are no marks for these students in {{ term|term_label }}, {{ year }}. Try another term or academic year.</div>
+        <div class="rs-empty"><strong>No marks recorded</strong>There are no marks for these students in {{ term|term_label }}, {{ year }}. Try another semester or academic year.</div>
       {% endif %}
     </section>
 
@@ -356,16 +356,16 @@
           <span>Total class score adds Individual Assessments, Group Project, Practical and Mid Sem, as the school's Excel template does. The final mark is half the class score plus half the exam score.</span>
         </div>
       {% else %}
-        <div class="rs-empty"><strong>No marks recorded for {{ term|term_label }}, {{ year }}</strong>Try another term or academic year, or check that teachers have entered this student's marks.</div>
+        <div class="rs-empty"><strong>No marks recorded for {{ term|term_label }}, {{ year }}</strong>Try another semester or academic year, or check that teachers have entered this student's marks.</div>
       {% endif %}
       <div class="rs-hist">
-        <h3>Adjustments this term</h3>
+        <h3>Adjustments this semester</h3>
         <ol id="rs-hist-list">
           {% for h in history %}
             <li><strong>{{ h.subject }}, {{ h.category }}:</strong> {% if h.old == 'none' %}added {{ h.new }}{% else %}{{ h.old }} changed to {{ h.new }}{% endif %} by {{ h.by }} on {{ h.when }}<span class="why">{{ h.reason }}</span></li>
           {% endfor %}
         </ol>
-        <p class="rs-sub" id="rs-hist-none" {{ 'hidden' if history }}>No adjustments have been made for this student this term.</p>
+        <p class="rs-sub" id="rs-hist-none" {{ 'hidden' if history }}>No adjustments have been made for this student this semester.</p>
       </div>
     </section>
   {% endif %}

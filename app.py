@@ -85,7 +85,7 @@ CATEGORY_LABELS = {
     'gp2':       'Group Project/Research 2',
     'practical': 'Practical Portfolio',
     'mid_term':  'Mid-Semester Exam',
-    'end_term':  'End of Term Exam',
+    'end_term':  'End of Semester Exam',
 }
 
 CATEGORY_MAX_SCORES = {
@@ -4008,7 +4008,7 @@ def assessments_archived():
         return render_template('archive_view.html', view_level='years',
                                year_folders=year_folders, **common_kwargs)
 
-    # ── LEVEL 3: semester/term folders inside this class + year ─────────
+    # ── LEVEL 3: semester folders inside this class + year ──────────────
     if not sel_term:
         year_filter = None if sel_year == 'Unknown Year' else sel_year
         class_filter = None if sel_class == 'Unassigned Class' else sel_class
@@ -4024,7 +4024,7 @@ def assessments_archived():
             [{
                 'term': t or 'unknown',
                 'raw_term': t or '',
-                'term_label': term_label_map.get(t, (t or 'Unknown Term')),
+                'term_label': term_label_map.get(t, (t or 'Unknown Semester')),
                 'count': cnt,
                 'student_count': stu_cnt,
             } for t, cnt, stu_cnt in rows],
@@ -4033,7 +4033,7 @@ def assessments_archived():
         return render_template('archive_view.html', view_level='terms',
                                term_folders=term_folders, **common_kwargs)
 
-    # ── LEVEL 4: the actual archived records in this Class / Year / Term ──
+    # ── LEVEL 4: the actual archived records in this Class / Year / Semester ──
     class_filter = None if sel_class == 'Unassigned Class' else sel_class
     year_filter  = None if sel_year == 'Unknown Year' else sel_year
     term_filter  = None if sel_term == 'unknown' else sel_term
@@ -5548,7 +5548,7 @@ def archive_term():
         a.archived = True
     cache.delete("incomplete_assessments")
     db.session.commit()
-    flash(f'Archived {len(items)} assessments from previous terms', 'success')
+    flash(f'Archived {len(items)} assessments from previous semesters', 'success')
     return redirect(url_for('admin_settings'))
 
 
@@ -6585,7 +6585,7 @@ def import_class_scoresheet():
     """
     Bulk-upload assessments for an entire class in one go: one row per
     student, one column per assessment category (ICA1, ICA2, ICP1, ICP2,
-    GP1, GP2, Practical, Mid Term, End Term). Much faster than entering
+    GP1, GP2, Practical, Mid-Semester, End Semester). Much faster than entering
     assessments one at a time, or uploading one row per category.
     """
     if not (current_user.is_teacher() or current_user.is_admin()):

@@ -131,7 +131,7 @@
             <div class="card-header"><span class="card-title">Current Configuration</span></div>
             <div class="card-body" style="padding:16px;">
                 {% set cfg = [
-                    ('Term', dict(config.TERMS).get(settings.current_term, settings.current_term)),
+                    ('Semester', dict(config.TERMS).get(settings.current_term, settings.current_term)),
                     ('Academic Year', settings.current_academic_year),
                     ('Session', settings.current_session),
                 ] %}
@@ -176,8 +176,8 @@
                     {% endif %}
                 </a>
                 <div style="padding:10px;border-radius:9px;margin-bottom:4px;">
-                    <div style="font-size:.75rem;font-weight:600;color:var(--ink-4);margin-bottom:8px;">Archive Previous Terms</div>
-                    <form method="POST" action="{{ url_for('archive_term') }}" onsubmit="return confirm('Archive all assessments from previous terms?')" style="display:inline;">
+                    <div style="font-size:.75rem;font-weight:600;color:var(--ink-4);margin-bottom:8px;">Archive Previous Semesters</div>
+                    <form method="POST" action="{{ url_for('archive_term') }}" onsubmit="return confirm('Archive all assessments from previous semesters?')" style="display:inline;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-warning btn-sm"><i class="bi bi-archive"></i> Archive Now</button>
                     </form>

@@ -83,8 +83,8 @@ class Config:
         ("gp1",       "Group Project/Research 1 (max 50)"),
         ("gp2",       "Group Project/Research 2 (max 50)"),
         ("practical", "Practical Portfolio (max 100)"),
-        ("mid_term",  "Mid-Term Exam (max 100)"),
-        ("end_term",  "End of Term Exam (max 100)"),
+        ("mid_term",  "Mid-Semester Exam (max 100)"),
+        ("end_term",  "End of Semester Exam (max 100)"),
     ]
 
     ASSESSMENT_WEIGHTS = {
@@ -116,12 +116,12 @@ class Config:
         "gp1":       "Group Project/Research 1",
         "gp2":       "Group Project/Research 2",
         "practical": "Practical Portfolio",
-        "mid_term":  "Mid-Term Exam",
-        "end_term":  "End of Term Exam",
+        "mid_term":  "Mid-Semester Exam",
+        "end_term":  "End of Semester Exam",
     }
 
     # ------------------------------------------------------------------ #
-    # Terms
+    # Semesters
     # ------------------------------------------------------------------ #
     TERMS = [
         ("term1", "Semester 1"),

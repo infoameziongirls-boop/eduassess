@@ -14,7 +14,7 @@ Columns, per subject (the same chain as the school's Excel template):
     Mid Sem | Practical Portfolio | Individual Assessments (ICA 1 + ICA 2)
     | Group Project / Research (GP 1 + GP 2)
     | Total Class Score (out of 400) | Class Score 100%
-    | End of Term Exam | Final 100% Mark | Grade
+    | End of Semester Exam | Final 100% Mark | Grade
 
 Calculated totals come from the app's own
 template_updater.calculate_scores_from_template: the ICA and Group Project
@@ -73,7 +73,7 @@ SHORT_LABELS = {
     'mid_term': 'Mid Sem', 'practical': 'Practical Portfolio',
     'ica1': 'ICA 1', 'ica2': 'ICA 2',
     'gp1': 'GP 1', 'gp2': 'GP 2',
-    'end_term': 'End of Term Exam',
+    'end_term': 'End of Semester Exam',
 }
 
 # Column groups, in display order. A group with two parts also shows a subtotal.
@@ -82,7 +82,7 @@ GROUP_DEFS = [
     ('practical', 'Practical Portfolio',       ['practical']),
     ('ica',       'Individual Assessments',    ['ica1', 'ica2']),
     ('gp',        'Group Project / Research',  ['gp1', 'gp2']),
-    ('end',       'End of Term Exam',          ['end_term']),
+    ('end',       'End of Semester Exam',      ['end_term']),
 ]
 
 CLASS_TOTAL_MAX = 400.0   # template column S: MIN(400, ICA + GP + Practical + Mid Sem)
@@ -119,8 +119,11 @@ def raw_fmt(value):
 def term_label(value):
     if not value:
         return ''
-    match = re.match(r'^term\s*(\d+)$', str(value).strip(), re.I)
-    return f'Term {match.group(1)}' if match else str(value)
+    value = str(value).strip()
+    match = re.match(r'^term\s*(\d+)$', value, re.I)
+    return f'Semester {match.group(1)}' if match else re.sub(
+        r'\bterm\b', 'Semester', value, flags=re.I,
+    )
 
 
 def _utcnow():

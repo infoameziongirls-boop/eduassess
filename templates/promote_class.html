@@ -517,7 +517,7 @@
     <div class="hero-badge">Admin Panel · Class Promotion</div>
     <h1 class="hero-title">Advance <span>Students</span><br>to the Next Level</h1>
     <p class="hero-sub">
-      Promote entire form groups at the end of term. Assessment records are
+      Promote entire form groups at the end of the semester. Assessment records are
       archived automatically and the academic year advances.
     </p>
     <div class="hero-meta">
@@ -537,8 +537,8 @@
       </div>
       <div class="hero-divider"></div>
       <div class="hero-stat">
-        <span class="num">{{ current_term }}</span>
-        <span class="lbl">Current Term</span>
+        <span class="num">{{ dict(terms).get(current_term, current_term) }}</span>
+        <span class="lbl">Current Semester</span>
       </div>
     </div>
   </div>
@@ -624,7 +624,7 @@
         <span class="warn-icon">⚠️</span>
         <div class="warn-text">
           <strong>Irreversible Operation</strong>
-          This action will archive all current-term assessment records for the selected
+          This action will archive all current-semester assessment records for the selected
           classes and advance students to the next academic year. Ensure all assessments
           are finalised before proceeding.
         </div>
@@ -642,7 +642,7 @@
                    value="{{ next_academic_year }}" required>
           </div>
           <div class="field-group">
-            <label>New Term</label>
+            <label>New Semester</label>
             <select name="new_term">
               {% for t in terms %}
               <option value="{{ t[0] }}" {% if t[0] == 'term1' %}selected{% endif %}>{{ t[1] }}</option>
@@ -665,7 +665,7 @@
             <p>The system will process all selected classes and perform the following:</p>
             <ul class="checklist">
               <li>Student records are updated to the next form level</li>
-              <li>All term assessments are archived and preserved</li>
+              <li>All semester assessments are archived and preserved</li>
               <li>The academic year counter advances automatically</li>
               <li>Order-of-merit rankings are snapshot and saved</li>
               <li>Teachers retain access to archived performance data</li>

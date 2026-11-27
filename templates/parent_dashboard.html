@@ -50,7 +50,7 @@
                 <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);">
                     <div>
                         <div style="font-size:.8rem;font-weight:600;color:var(--ink);">{{ assessment.subject }}</div>
-                        <div style="font-size:.68rem;color:var(--ink-4);">{{ assessment.category|title }} · {{ assessment.term|title }}</div>
+                        <div style="font-size:.68rem;color:var(--ink-4);">{{ assessment.category|title }} · {{ dict(config.TERMS).get(assessment.term, assessment.term|title if assessment.term else '—') }}</div>
                     </div>
                     <div style="text-align:right;">
                         {% set pct = assessment.get_percentage() %}

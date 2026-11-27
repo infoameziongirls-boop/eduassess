@@ -16,7 +16,7 @@ Sheet name : student_template
 Header cells:
   A1  SCHOOL: label         B1  School name (already in template)
   A2  SUBJECT: label        B2  Subject value          ← written by app
-  A3  TERM/YEAR: label      B3  Term / Year             ← written by app
+  A3  SEMESTER/YEAR: label  B3  Semester / Year         ← written by app
   A4  FORM: label           B4  Form / Class            ← written by app
   F7  =COUNTA(D10:D110)     (live student count — auto-updates when D fills)
 
@@ -106,7 +106,7 @@ CATEGORY_LABELS = {
     'gp2':       'Group Project/Research 2',
     'practical': 'Practical Portfolio',
     'mid_term':  'Mid-Semester Exam',
-    'end_term':  'End of Term Exam',
+    'end_term':  'End of Semester Exam',
 }
 
 

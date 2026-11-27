@@ -458,7 +458,7 @@
       </select>
 
       <select name="term" class="filter-select" onchange="this.form.submit()">
-        <option value="">All Terms</option>
+        <option value="">All Semesters</option>
         {% for t in terms %}
         <option value="{{ t[0] }}" {% if selected_term == t[0] %}selected{% endif %}>{{ t[1] }}</option>
         {% endfor %}

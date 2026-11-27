@@ -256,7 +256,7 @@ Authorization: Bearer <API_KEY>
 | `subject` | String | ✅ | Valid subject key | e.g., mathematics, english_language, biology |
 | `score` | Float | ✅ | 0 ≤ score ≤ max_score | Typically 0-100 or 0-50 |
 | `max_score` | Float | ✅ | Positive number | Default: 100 |
-| `term` | String | ✅ | e.g., "term1", "term2" | Current term setting |
+| `term` | String | ✅ | e.g., "term1", "term2" | Current semester setting |
 | `academic_year` | String | ✅ | e.g., "2024-2025" | Current academic year |
 | `session` | String | ✅ | e.g., "First Term" | Session label |
 | `assessor` | String | ❌ | 0-120 chars | Teacher/assessor name |
@@ -635,7 +635,7 @@ server {
 | `INVALID_CATEGORY` | 400 | Category not in allowed list |
 | `INVALID_SUBJECT` | 400 | Subject not recognized |
 | `INVALID_SCORE` | 400 | Score validation failed |
-| `DUPLICATE_ASSESSMENT` | 409 | Assessment already exists for this student/category/term |
+| `DUPLICATE_ASSESSMENT` | 409 | Assessment already exists for this student/category/semester |
 | `UNAUTHORIZED` | 401 | Invalid or missing API key |
 | `RATE_LIMITED` | 429 | Too many requests |
 | `INTERNAL_ERROR` | 500 | Server error |
@@ -1001,7 +1001,7 @@ app.register_blueprint(api_bp_extended)
 |-------|----------|
 | 401 Unauthorized | Check API key validity and format (`Bearer <key>`) |
 | 404 Student Not Found | Verify student_number matches exactly (case-sensitive) |
-| 409 Duplicate Assessment | Check if assessment for this student/category/term already exists |
+| 409 Duplicate Assessment | Check if assessment for this student/category/semester already exists |
 | 422 Invalid Category | Verify category is in allowed list |
 | 500 Internal Error | Check server logs and contact system administrator |
 

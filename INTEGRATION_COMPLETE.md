@@ -11,7 +11,7 @@ Your promotion, order of merit, and archive management features have been succes
 ### 1. **Archive Management** ([app.py](app.py#L1664))
 - New `/assessments/archived` route with admin-only access
 - Full search and filtering capabilities
-- Term-based grouping with visual summary cards
+- Semester-based grouping with visual summary cards
 - Restore and delete operations (single and bulk)
 - KPI dashboard with statistics
 
@@ -69,7 +69,7 @@ Before deployment, verify these features work:
   - [ ] CSV export works
 - [ ] **Archive**:
   - [ ] Can search for students
-  - [ ] Can filter by subject, class, term
+  - [ ] Can filter by subject, class, semester
   - [ ] Can restore individual assessments
   - [ ] Can delete individual assessments
   - [ ] Bulk operations work
@@ -107,7 +107,7 @@ Before deployment, verify these features work:
 - `GET /assessments/archived` - Archive management
 - `POST /assessments/<id>/archive` - Archive single record
 - `POST /assessments/<id>/unarchive` - Restore single record
-- `POST /admin/archive-term` - Archive by term
+- `POST /admin/archive-term` - Archive by semester
 
 **Context Variables** (available in templates):
 - `now` - Current datetime

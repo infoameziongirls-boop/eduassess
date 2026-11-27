@@ -260,7 +260,7 @@
                             <th>Subject</th>
                             <th>Score</th>
                             <th>Percentage</th>
-                            <th>Term</th>
+                            <th>Semester</th>
                             <th>Date</th>
                             <th>Actions</th>
                         </tr>
@@ -297,7 +297,7 @@
                                     {% endif %}
                                 </strong>
                             </td>
-                            <td><small>{{ a.term or '-' }}</small></td>
+                            <td><small>{{ dict(config.TERMS).get(a.term, a.term or '-') }}</small></td>
                             <td><small>{{ a.date_recorded.strftime('%Y-%m-%d') if a.date_recorded else 'N/A' }}</small></td>
                             <td>
                                 <div class="btn-group btn-group-sm">
