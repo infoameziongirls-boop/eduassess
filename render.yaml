@@ -4,7 +4,7 @@ services:
     env: python
     buildCommand: pip install -r requirements.txt
     preDeployCommand: EDUASSESS_MIGRATION_MODE=1 python -m flask --app app db upgrade
-    startCommand: python startup.py && gunicorn app:app --config gunicorn.conf.py
+    startCommand: "python startup.py && (python backup_scheduler.py &) && exec gunicorn app:app --config gunicorn.conf.py"
     disk:
       name: eduassess-data
       mountPath: /opt/render/project/src/instance

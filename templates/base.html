@@ -1192,6 +1192,12 @@
                         <i class="bi bi-clipboard-data"></i> Raw Scores
                     </a>
                     {% endif %}
+                    {% set backup_url = safe_url_for('backup.index') %}
+                    {% if backup_url %}
+                    <a class="s-link {% if request.endpoint and request.endpoint.startswith('backup.') %}active{% endif %}" href="{{ backup_url }}">
+                        <i class="bi bi-cloud-arrow-down"></i> Backup &amp; Restore
+                    </a>
+                    {% endif %}
                     {% endif %}
                 </div>
             </div>

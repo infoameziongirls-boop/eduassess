@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Restore a backup{% endblock %}
+
+{% block extra_css %}
+<style>
+  .rb { --rb-ink: var(--ink, #0b1623); --rb-ink2: var(--ink-2, #1e3353); --rb-muted: var(--ink-3, #5c7089); --rb-line: var(--border, #e7ddc9);
+        --rb-line2: var(--border-2, #d8c9a8); --rb-card: var(--surface-2, #fff); --rb-wash: var(--brand-dim, #f5ecd4); --rb-gold: var(--brand, #c9a84c);
+        --rb-green: var(--green, #1d7a4c); --rb-green-wash: var(--green-dim, #dff0e6); --rb-amber: var(--amber, #b8860b); --rb-amber-wash: var(--amber-dim, #fbeed0);
+        --rb-rose: var(--rose, #c0392b); --rb-rose-wash: var(--rose-dim, #fbe3e0); color: var(--rb-ink); max-width: 980px; }
+  .rb-crumb { font-size: .88rem; margin-bottom: 10px; } .rb-crumb a { color: var(--rb-ink2); font-weight: 600; text-decoration: none; } .rb-crumb a:hover { text-decoration: underline; }
+  .rb-title { font-family: var(--font-display, inherit); font-weight: 700; font-size: 1.55rem; margin: 0 0 4px; }
+  .rb-sub { color: var(--rb-muted); margin: 0 0 18px; font-size: .92rem; }
+  .rb-card { background: var(--rb-card); border: 1px solid var(--rb-line); border-radius: var(--radius, 14px); box-shadow: var(--shadow-sm); margin-bottom: 18px; }
+  .rb-card > header { padding: 14px 20px; border-bottom: 1px solid var(--rb-line); }
+  .rb-card > header h2 { font-family: var(--font-display, inherit); font-size: 1.08rem; font-weight: 700; margin: 0; }
+  .rb-body { padding: 18px 20px; }
+  .rb-card.danger { border-color: var(--rb-rose); } .rb-card.danger > header { background: var(--rb-rose-wash); }
+  .rb-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 20px; margin: 0; }
+  .rb-facts dt { font-size: .76rem; font-weight: 600; color: var(--rb-muted); margin: 0; } .rb-facts dd { margin: 0; font-weight: 700; font-size: 1.05rem; font-family: var(--font-display, inherit); }
+  .rb-scroll { max-height: 340px; overflow: auto; }
+  table.rb-cmp { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  .rb-cmp th { position: sticky; top: 0; background: #fcfaf4; text-align: right; font-size: .76rem; color: var(--rb-muted); padding: 8px 12px; border-bottom: 1px solid var(--rb-line); }
+  .rb-cmp th:first-child, .rb-cmp td:first-child { text-align: left; }
+  .rb-cmp td { padding: 7px 12px; border-bottom: 1px solid var(--rb-line); text-align: right; font-variant-numeric: tabular-nums; }
+  .rb-cmp .up { color: var(--rb-green); font-weight: 700; } .rb-cmp .down { color: var(--rb-rose); font-weight: 700; } .rb-cmp .gone td { background: var(--rb-rose-wash); }
+  .rb-steps { margin: 0; padding-left: 20px; } .rb-steps li { margin-bottom: 7px; }
+  .rb-warn { background: var(--rb-amber-wash); color: #6b4a0c; border-radius: 8px; padding: 11px 14px; font-size: .88rem; margin-bottom: 12px; }
+  .rb-warn ul { margin: 6px 0 0; padding-left: 18px; }
+  .rb-form { display: grid; gap: 14px; max-width: 460px; }
+  .rb-form label { display: block; font-size: .8rem; font-weight: 600; margin-bottom: 3px; }
+  .rb-form input[type=password], .rb-form input[type=text] { width: 100%; padding: 9px 11px; font: inherit; border: 1px solid var(--rb-line2); border-radius: 8px; }
+  .rb-form .chk { display: flex; gap: 9px; align-items: flex-start; } .rb-form .chk input { margin-top: 4px; width: 17px; height: 17px; accent-color: var(--rb-ink); }
+  .rb-form .hint { color: var(--rb-muted); font-size: .8rem; margin-top: 3px; }
+  .rb-btn { font: inherit; font-weight: 700; padding: 10px 20px; border-radius: 8px; cursor: pointer; border: 1px solid var(--rb-rose); background: var(--rb-rose); color: #fff; text-decoration: none; display: inline-block; text-align: center; }
+  .rb-btn:hover { filter: brightness(.92); color: #fff; } .rb-btn[disabled] { opacity: .45; cursor: not-allowed; }
+  .rb-btn.quiet { background: transparent; color: var(--rb-ink); border-color: var(--rb-line2); } .rb-btn.quiet:hover { background: var(--rb-wash); color: var(--rb-ink); filter: none; }
+  .rb-progress[hidden], .rb-out[hidden] { display: none; }
+  .rb-bar { height: 12px; background: var(--rb-wash); border-radius: 999px; overflow: hidden; border: 1px solid var(--rb-line2); }
+  .rb-bar > div { height: 100%; width: 2%; background: var(--rb-ink); transition: width .4s; }
+  .rb-progress p { margin: 6px 0 0; font-size: .88rem; color: var(--rb-muted); }
+  .rb-out { padding: 12px 16px; border-radius: 8px; font-size: .92rem; margin-top: 12px; } .rb-out.ok { background: var(--rb-green-wash); color: var(--rb-green); } .rb-out.bad { background: var(--rb-rose-wash); color: var(--rb-rose); }
+  .rb-out ul { margin: 6px 0 0; padding-left: 18px; color: var(--rb-ink); }
+  .rb :focus-visible { outline: 3px solid var(--rb-gold); outline-offset: 2px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="rb">
+  <div class="rb-crumb"><a href="{{ url_for('backup.index') }}">Backup &amp; Restore</a> / Restore</div>
+  <h1 class="rb-title">Restore from a backup</h1>
+  <p class="rb-sub">Review what this backup contains. Nothing has been changed yet.</p>
+
+  <section class="rb-card">
+    <header><h2>About this backup</h2></header>
+    <div class="rb-body">
+      <dl class="rb-facts">
+        <div><dt>Type</dt><dd>{{ kind }}</dd></div>
+        <div><dt>Created</dt><dd>{{ when }}</dd></div>
+        <div><dt>Created by</dt><dd>{{ info.created_by or '–' }}</dd></div>
+        <div><dt>Age</dt><dd>{{ ago }}</dd></div>
+        <div><dt>Students</dt><dd>{{ info.students if info.students is not none else '–' }}</dd></div>
+        <div><dt>Assessments</dt><dd>{{ info.assessments if info.assessments is not none else '–' }}</dd></div>
+        <div><dt>Files</dt><dd>{{ file_count }}</dd></div>
+        <div><dt>File size</dt><dd>{{ size }}</dd></div>
+        <div><dt>Made on</dt><dd>{{ (info.backend or '–')|capitalize }}</dd></div>
+      </dl>
+      {% if info.backend and info.backend != db_backend %}
+        <div class="rb-warn" style="margin-top:14px;">This backup was made on {{ info.backend|capitalize }} and will be restored into {{ db_backend|capitalize }}. That is supported, and all data is converted automatically.</div>
+      {% endif %}
+      {% if warnings %}<div class="rb-warn" style="margin-top:14px;">Notes recorded when this backup was made:<ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
+    </div>
+  </section>
+
+  <section class="rb-card">
+    <header><h2>What will change</h2></header>
+    <div class="rb-body" style="padding-bottom:6px;">
+      <p class="rb-sub" style="margin-bottom:10px;">Records in each table, now and in the backup. The database will match the backup exactly.</p>
+      <div class="rb-scroll">
+        <table class="rb-cmp">
+          <thead><tr><th>Table</th><th>Now</th><th>In backup</th><th>Change</th></tr></thead>
+          <tbody>
+            {% for r in compare %}
+              {% set b = r.backup if r.backup is not none else 0 %}{% set l = r.live if r.live is not none else 0 %}{% set d = b - l %}
+              <tr class="{{ 'gone' if r.cleared }}"><td>{{ humanize(r.table) }}{% if r.live is none %} <small>(not in this version)</small>{% endif %}{% if r.cleared %} <small>(will be emptied)</small>{% endif %}</td>
+                <td>{{ '{:,}'.format(l) }}</td><td>{{ '{:,}'.format(b) }}</td>
+                <td class="{{ 'up' if d > 0 else ('down' if d < 0) }}">{{ ('+' ~ '{:,}'.format(d)) if d > 0 else ('{:,}'.format(d) if d < 0 else '–') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="rb-card danger">
+    <header><h2>Confirm the restore</h2></header>
+    <div class="rb-body">
+      <ol class="rb-steps">
+        <li>A <b>safety copy</b> of the current system is saved first, so this can be undone.</li>
+        <li>The whole backup is checked for damage before anything is touched.</li>
+        <li>All current records are replaced by the backup, in one step that is cancelled automatically if anything goes wrong.</li>
+        <li>Everyone, including you, is signed out. <b>Passwords and accounts become those in the backup.</b></li>
+      </ol>
+      {% if cleared %}<div class="rb-warn" style="margin-top:12px;">These tables are not in the backup and will be emptied: {{ cleared|map('replace','_',' ')|join(', ') }}.</div>{% endif %}
+      <div class="rb-warn" style="margin-top:12px;">Do this when nobody is entering marks. Changes made after this backup was created will be lost.</div>
+
+      <form class="rb-form" id="rb-form" autocomplete="off" style="margin-top:16px;">
+        {% if has_files %}<label class="chk"><input type="checkbox" id="rb-files" checked><span><b>Also restore uploaded files and Excel templates</b>
+          <div class="hint">{{ file_count }} files are copied back. Files created after the backup are left in place.</div></span></label>{% endif %}
+        <div><label for="rb-pw">Your administrator password</label><input id="rb-pw" type="password" autocomplete="current-password"></div>
+        <div><label for="rb-phrase">Type {{ phrase }} to confirm</label><input id="rb-phrase" type="text" autocomplete="off" spellcheck="false" placeholder="{{ phrase }}"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="rb-btn" id="rb-go" type="submit" disabled>Restore this backup</button>
+          <a class="rb-btn quiet" href="{{ url_for('backup.index') }}">Cancel</a>
+        </div>
+      </form>
+
+      <div class="rb-progress" id="rb-progress" hidden style="margin-top:18px;">
+        <div class="rb-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+        <p id="rb-msg">Starting…</p>
+      </div>
+      <div class="rb-out" id="rb-out" role="alert" hidden></div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var csrf = (document.querySelector('meta[name=csrf-token]') || {}).content || '{{ csrf_token() }}';
+  var form = document.getElementById('rb-form'), pw = document.getElementById('rb-pw'), phrase = document.getElementById('rb-phrase'),
+      go = document.getElementById('rb-go'), prog = document.getElementById('rb-progress'), msg = document.getElementById('rb-msg'), out = document.getElementById('rb-out');
+  var PHRASE = '{{ phrase }}', afterUrl = '{{ url_for("backup.after_restore") }}', done = false;
+  function ready() { go.disabled = !(pw.value.length > 0 && phrase.value.trim() === PHRASE); }
+  pw.addEventListener('input', ready); phrase.addEventListener('input', ready);
+  function bar(p, m) { var b = prog.querySelector('[role=progressbar]'); b.setAttribute('aria-valuenow', p); b.firstElementChild.style.width = Math.max(p, 2) + '%'; msg.textContent = m + (p ? ' (' + p + '%)' : ''); }
+  function show(ok, html) { out.hidden = false; out.className = 'rb-out ' + (ok ? 'ok' : 'bad'); out.innerHTML = html; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function poll(jobId) {
+    var fails = 0;
+    (function tick() {
+      fetch('{{ url_for("backup.index") }}job/' + jobId, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          fails = 0;
+          if (j.state === 'error') { prog.hidden = true; go.disabled = false; return show(false, '<b>The restore did not finish.</b> ' + esc(j.message) + ' Nothing was changed.'); }
+          bar(j.percent || 0, j.message || '');
+          if (j.state === 'done') return finish(j.result);
+          setTimeout(tick, 1200);
+        })
+        .catch(function () {
+          // After a restore the old session may no longer exist; the server answers with a sign-in page.
+          if (++fails >= 3) { show(true, 'The restore has most likely finished. Taking you to sign in…'); setTimeout(function () { location.href = afterUrl; }, 1500); }
+          else setTimeout(tick, 1500);
+        });
+    })();
+  }
+  function finish(r) {
+    done = true; bar(100, 'Restore complete');
+    var html = '<b>Restore complete.</b> ' + r.rows.toLocaleString() + ' records in ' + r.tables + ' tables' + (r.files ? ' and ' + r.files + ' files' : '') + ' restored in ' + r.seconds + 's.' +
+               '<br>A safety copy of the previous data is saved as <b>' + esc(r.safety_backup) + '</b>.';
+    if (r.warnings && r.warnings.length) html += '<ul>' + r.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>';
+    html += '<p style="margin:10px 0 0;"><a class="rb-btn" href="' + r.redirect + '">Continue to sign in</a></p>';
+    show(true, html);
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (go.disabled) return;
+    go.disabled = true; out.hidden = true; prog.hidden = false; bar(1, 'Starting');
+    fetch('{{ url_for("backup.restore", name=name) }}', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'Accept': 'application/json' },
+      body: JSON.stringify({ password: pw.value, confirm: phrase.value, files: document.getElementById('rb-files') ? document.getElementById('rb-files').checked : false }) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Unexpected reply from the server (' + r.status + ').' }; }); })
+      .then(function (r) { if (!r.ok) { prog.hidden = true; ready(); return show(false, esc(r.error)); } pw.value = ''; poll(r.job_id); })
+      .catch(function () { prog.hidden = true; ready(); show(false, 'Could not reach the server.'); });
+  });
+  window.addEventListener('beforeunload', function (e) { if (prog && !prog.hidden && !done) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+{% endblock %}

@@ -1,156 +1,91 @@
 #!/usr/bin/env python3
-"""
-Scheduled backup job for production deployments.
-Can be run as a separate service or cron job on Render.
-Backs up all data at regular intervals.
-"""
+"""Run durable daily backups alongside the web service."""
 
 import os
 import sys
 import time
-import asyncio
-from datetime import datetime, timedelta
-from pathlib import Path
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(__file__))
+os.environ['EDUASSESS_MIGRATION_MODE'] = '1'
 
-# Try to use APScheduler if available, otherwise use simple loop
-try:
-    from apscheduler.schedulers.background import BackgroundScheduler
-    HAS_APSCHEDULER = True
-except ImportError:
-    HAS_APSCHEDULER = False
-    print("Note: APScheduler not installed. Using simple interval-based backup.")
-
-from app import app
-from backup_all_data import backup_all_data
+from app import app, db
+import backup_service as svc
+from backup_service import BackupConfig, SqlAlchemyBackend
 from db_health_check import check_database_health
 
+
+BACKUP_INTERVAL = timedelta(hours=int(os.environ.get('BACKUP_INTERVAL_HOURS', '24')))
+HEALTH_CHECK_INTERVAL = timedelta(hours=int(os.environ.get('HEALTH_CHECK_INTERVAL_HOURS', '12')))
+
+
+def _backup_config():
+    persistent = os.path.dirname(app.config['UPLOAD_FOLDER'])
+    keep = dict(svc.DEFAULT_KEEP)
+    keep.update(app.config.get('BACKUP_KEEP') or {})
+    return BackupConfig(
+        backup_dir=app.config.get('BACKUP_FOLDER') or os.path.join(persistent, 'backups'),
+        file_roots={
+            'uploads': app.config['UPLOAD_FOLDER'],
+            'templates_excel': app.config.get('TEMPLATE_FOLDER') or '',
+        },
+        software_root=app.root_path,
+        exclude_paths=(persistent,),
+        app_name=app.config.get('APP_NAME', 'EduAssess'),
+        keep=keep,
+    )
+
+
 def run_backup_job():
-    """Execute a backup job."""
-    try:
-        print(f"\n[{datetime.now().isoformat()}] Running scheduled backup...")
-        backup_all_data()
-        print(f"[{datetime.now().isoformat()}] Backup job completed successfully!")
+    """Create one complete, scheduled backup."""
+    with app.app_context():
+        cfg = _backup_config()
+        info = svc.create_backup(
+            SqlAlchemyBackend(db), cfg, kind='scheduled', created_by='scheduler',
+            include_files=True, include_software=True, include_logs=True,
+        )
+        print(f"[{time.strftime('%Y-%m-%dT%H:%M:%S%z')}] "
+              f"Backup completed: {info['name']} ({info['size']} bytes)", flush=True)
         return True
-    except Exception as e:
-        print(f"[{datetime.now().isoformat()}] Backup job failed: {str(e)}")
-        return False
+
 
 def run_backup_job_sync():
-    """Synchronous version of backup job for Celery."""
-    with app.app_context():
-        return run_backup_job()
+    """Synchronous entry point used by Celery."""
+    return run_backup_job()
+
 
 def run_health_check_job():
-    """Execute a health check job."""
     try:
-        print(f"\n[{datetime.now().isoformat()}] Running health check...")
-        check_database_health()
-        print(f"[{datetime.now().isoformat()}] Health check completed!")
+        with app.app_context():
+            check_database_health()
         return True
-    except Exception as e:
-        print(f"[{datetime.now().isoformat()}] Health check failed: {str(e)}")
+    except Exception:
+        app.logger.exception('Scheduled database health check failed')
         return False
 
-def start_scheduler_apscheduler():
-    """Start backup scheduler using APScheduler."""
-    print("\n" + "="*60)
-    print("STARTING SCHEDULED BACKUP SERVICE (APScheduler)")
-    print("="*60)
-    
-    scheduler = BackgroundScheduler()
-    
-    # Schedule backup every 6 hours
-    scheduler.add_job(
-        run_backup_job,
-        'interval',
-        hours=6,
-        id='backup_job',
-        name='Full Data Backup Every 6 Hours'
-    )
-    
-    # Schedule health check every 12 hours
-    scheduler.add_job(
-        run_health_check_job,
-        'interval',
-        hours=12,
-        id='health_check_job',
-        name='Database Health Check Every 12 Hours'
-    )
-    
-    scheduler.start()
-    
-    print("\n[OK] Scheduler started with jobs:")
-    print("  - Full backup every 6 hours")
-    print("  - Health check every 12 hours")
-    print("="*60 + "\n")
-    
-    # Keep scheduler running
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\nShutting down scheduler...")
-        scheduler.shutdown()
-
-def start_scheduler_simple():
-    """Start backup scheduler using simple interval loop."""
-    print("\n" + "="*60)
-    print("STARTING SCHEDULED BACKUP SERVICE (Simple Loop)")
-    print("="*60)
-    
-    backup_interval_hours = int(os.environ.get('BACKUP_INTERVAL_HOURS', '6'))
-    health_check_interval_hours = int(os.environ.get('HEALTH_CHECK_INTERVAL_HOURS', '12'))
-    
-    last_backup = datetime.now()
-    last_health_check = datetime.now()
-    
-    print(f"\n[OK] Scheduler configured with:")
-    print(f"  - Backup interval: {backup_interval_hours} hours")
-    print(f"  - Health check interval: {health_check_interval_hours} hours")
-    print("="*60 + "\n")
-    
-    try:
-        while True:
-            now = datetime.now()
-            
-            # Check if backup is due
-            if (now - last_backup).total_seconds() >= (backup_interval_hours * 3600):
-                run_backup_job()
-                last_backup = now
-            
-            # Check if health check is due
-            if (now - last_health_check).total_seconds() >= (health_check_interval_hours * 3600):
-                run_health_check_job()
-                last_health_check = now
-            
-            # Sleep for 1 minute before checking again
-            time.sleep(60)
-    
-    except KeyboardInterrupt:
-        print("\nScheduler stopped by user")
-    except Exception as e:
-        print(f"\nScheduler error: {str(e)}")
 
 def main():
-    """Start the backup scheduler."""
-    print("\n" + "="*60)
-    print("EDUASSESS - BACKUP SCHEDULER SERVICE")
-    print("="*60)
-    print(f"Started at: {datetime.now().isoformat()}")
-    
-    # Run initial backup
-    print("\nRunning initial backup...")
-    run_backup_job()
-    
-    # Start continuous scheduler
-    print("\nStarting continuous backup service...")
-    
-    if HAS_APSCHEDULER:
-        start_scheduler_apscheduler()
-    else:
-        start_scheduler_simple()
+    if BACKUP_INTERVAL.total_seconds() <= 0 or HEALTH_CHECK_INTERVAL.total_seconds() <= 0:
+        raise ValueError('Backup and health-check intervals must be positive.')
+
+    print('EduAssess daily backup scheduler started.', flush=True)
+    last_health_check = 0
+    while True:
+        try:
+            with app.app_context():
+                cfg = _backup_config()
+                due = svc.scheduled_backup_due(svc.list_backups(cfg), interval=BACKUP_INTERVAL)
+            if due:
+                run_backup_job()
+        except Exception:
+            app.logger.exception('Scheduled backup failed; it will be retried on the next check.')
+
+        now = time.monotonic()
+        if now - last_health_check >= HEALTH_CHECK_INTERVAL.total_seconds():
+            run_health_check_job()
+            last_health_check = now
+        time.sleep(60)
+
 
 if __name__ == '__main__':
     main()

@@ -1,0 +1,288 @@
+{% extends "base.html" %}
+{% block title %}Backup &amp; Restore{% endblock %}
+
+{% block extra_css %}
+<style>
+  .bk { --bk-ink: var(--ink, #0b1623); --bk-ink2: var(--ink-2, #1e3353); --bk-muted: var(--ink-3, #5c7089);
+        --bk-line: var(--border, #e7ddc9); --bk-line2: var(--border-2, #d8c9a8); --bk-card: var(--surface-2, #fff);
+        --bk-wash: var(--brand-dim, #f5ecd4); --bk-gold: var(--brand, #c9a84c);
+        --bk-green: var(--green, #1d7a4c); --bk-green-wash: var(--green-dim, #dff0e6);
+        --bk-amber: var(--amber, #b8860b); --bk-amber-wash: var(--amber-dim, #fbeed0);
+        --bk-rose: var(--rose, #c0392b); --bk-rose-wash: var(--rose-dim, #fbe3e0);
+        --bk-teal: var(--teal, #0f8a76); --bk-teal-wash: var(--teal-dim, #dff3ee); color: var(--bk-ink); }
+  .bk-top { margin-bottom: 16px; }
+  .bk-title { font-family: var(--font-display, inherit); font-weight: 700; font-size: 1.55rem; margin: 0; line-height: 1.2; }
+  .bk-sub { color: var(--bk-muted); margin: 2px 0 0; font-size: .92rem; }
+  .bk-card { background: var(--bk-card); border: 1px solid var(--bk-line); border-radius: var(--radius, 14px); box-shadow: var(--shadow-sm); margin-bottom: 18px; }
+  .bk-card > header { padding: 14px 20px; border-bottom: 1px solid var(--bk-line); }
+  .bk-card > header h2 { font-family: var(--font-display, inherit); font-size: 1.08rem; font-weight: 700; margin: 0; }
+  .bk-card > header p { margin: 2px 0 0; color: var(--bk-muted); font-size: .86rem; }
+  .bk-body { padding: 18px 20px; }
+
+  .bk-status { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 18px 22px; border-left: 6px solid var(--bk-line2); }
+  .bk-status.good { border-left-color: var(--bk-green); background: linear-gradient(90deg, var(--bk-green-wash), transparent 60%); }
+  .bk-status.stale { border-left-color: var(--bk-amber); background: linear-gradient(90deg, var(--bk-amber-wash), transparent 60%); }
+  .bk-status.none { border-left-color: var(--bk-rose); background: linear-gradient(90deg, var(--bk-rose-wash), transparent 60%); }
+  .bk-status i.big { font-size: 1.9rem; }
+  .bk-status.good i.big { color: var(--bk-green); } .bk-status.stale i.big { color: var(--bk-amber); } .bk-status.none i.big { color: var(--bk-rose); }
+  .bk-status h2 { font-family: var(--font-display, inherit); font-size: 1.2rem; font-weight: 700; margin: 0; }
+  .bk-status p { margin: 2px 0 0; color: var(--bk-muted); font-size: .9rem; }
+  .bk-status .go { margin-left: auto; }
+
+  .bk-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
+  @media (max-width: 1199px) { .bk-layout { grid-template-columns: 1fr; } }
+
+  .bk-btn { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 8px; cursor: pointer; text-align: center; text-decoration: none;
+            border: 1px solid var(--bk-ink); background: var(--bk-ink); color: #fff; display: inline-block; }
+  .bk-btn:hover { background: var(--bk-ink2); color: #fff; }
+  .bk-btn.gold { background: var(--bk-gold); border-color: var(--bk-gold); color: var(--bk-ink); }
+  .bk-btn.gold:hover { filter: brightness(.95); color: var(--bk-ink); }
+  .bk-btn.quiet { background: transparent; color: var(--bk-ink); border-color: var(--bk-line2); }
+  .bk-btn.quiet:hover { background: var(--bk-wash); color: var(--bk-ink); }
+  .bk-btn.danger { background: transparent; color: var(--bk-rose); border-color: var(--bk-rose-wash); }
+  .bk-btn.danger:hover { background: var(--bk-rose-wash); color: var(--bk-rose); }
+  .bk-btn.sm { padding: 5px 11px; font-size: .82rem; }
+  .bk-btn[disabled] { opacity: .55; cursor: progress; }
+
+  .bk-opts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
+  .bk-opts label { display: grid; grid-template-columns: 22px 1fr; gap: 2px 10px; cursor: pointer; }
+  .bk-opts input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--bk-ink); }
+  .bk-opts b { font-weight: 600; } .bk-opts span { color: var(--bk-muted); font-size: .84rem; grid-column: 2; }
+
+  .bk-progress { margin-top: 16px; }
+  .bk-progress[hidden], .bk-result[hidden] { display: none; }
+  .bk-bar { height: 10px; background: var(--bk-wash); border-radius: 999px; overflow: hidden; border: 1px solid var(--bk-line2); }
+  .bk-bar > div { height: 100%; width: 1%; background: var(--bk-ink); transition: width .4s; }
+  .bk-progress p { margin: 6px 0 0; font-size: .86rem; color: var(--bk-muted); }
+  .bk-result { margin-top: 14px; padding: 10px 14px; border-radius: 8px; font-size: .9rem; }
+  .bk-result.ok { background: var(--bk-green-wash); color: var(--bk-green); }
+  .bk-result.bad { background: var(--bk-rose-wash); color: var(--bk-rose); }
+
+  .bk-table { width: 100%; border-collapse: collapse; }
+  .bk-table th { text-align: left; font-size: .76rem; font-weight: 600; color: var(--bk-muted); padding: 10px 14px; border-bottom: 1px solid var(--bk-line); background: #fcfaf4; }
+  .bk-table td { padding: 12px 14px; border-bottom: 1px solid var(--bk-line); vertical-align: top; font-size: .9rem; }
+  .bk-table tr:last-child td { border-bottom: 0; }
+  .bk-table tr.fresh td { background: var(--bk-teal-wash); }
+  .bk-table .nm { font-weight: 600; word-break: break-all; font-size: .82rem; }
+  .bk-table .sub { color: var(--bk-muted); font-size: .78rem; }
+  .bk-table .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .bk-table .acts form { margin: 0; }
+  .bk-scroll { overflow-x: auto; }
+  .bk-badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: .72rem; font-weight: 700; background: #eceff3; color: var(--bk-muted); margin-bottom: 3px; }
+  .bk-badge.manual { background: var(--bk-wash); color: #7a5f10; } .bk-badge.scheduled { background: var(--bk-teal-wash); color: var(--bk-teal); }
+  .bk-badge.safety { background: var(--bk-amber-wash); color: var(--bk-amber); } .bk-badge.imported { background: #e6ecf8; color: #2c4a8a; }
+  .bk-verify { display: block; margin-top: 4px; font-size: .78rem; }
+  .bk-verify.ok { color: var(--bk-green); } .bk-verify.bad { color: var(--bk-rose); }
+  .bk-empty { padding: 34px 22px; text-align: center; color: var(--bk-muted); }
+  .bk-empty strong { display: block; color: var(--bk-ink); font-size: 1.05rem; font-family: var(--font-display, inherit); margin-bottom: 4px; }
+
+  .bk-drop { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .bk-drop input[type=file] { flex: 1 1 220px; padding: 8px; border: 1px dashed var(--bk-line2); border-radius: 8px; background: #fcfaf4; font: inherit; }
+
+  .bk-counts { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  .bk-counts td { padding: 6px 0; border-bottom: 1px dashed var(--bk-line); }
+  .bk-counts td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bk-counts tr.total td { border-bottom: 0; border-top: 2px solid var(--bk-line2); font-weight: 700; padding-top: 9px; }
+  .bk-note { font-size: .86rem; color: var(--bk-muted); margin: 0 0 10px; }
+  .bk-note b { color: var(--bk-ink); }
+  .bk-tip { background: var(--bk-amber-wash); border-radius: 8px; padding: 12px 14px; font-size: .86rem; color: #6b4a0c; }
+  .bk :focus-visible { outline: 3px solid var(--bk-gold); outline-offset: 2px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="bk">
+  <div class="bk-top">
+    <h1 class="bk-title">Backup &amp; Restore</h1>
+    <p class="bk-sub">Protect all of the school's data, then bring it back whenever it is needed.</p>
+  </div>
+
+  <section class="bk-card bk-status {{ status }}" aria-live="polite">
+    <i class="bi {{ 'bi-shield-check' if status == 'good' else 'bi-exclamation-triangle' }} big"></i>
+    <div>
+      {% if status == 'none' %}<h2>No backup has been made yet</h2><p>Create one now so the school's records are protected.</p>
+      {% elif status == 'stale' %}<h2>Your last backup was {{ last.ago }}</h2><p>{{ last.when }}. Create a fresh one before the next big update of marks.</p>
+      {% else %}<h2>Last backup {{ last.ago }}</h2><p>{{ last.when }} · {{ last.size_label }} · by {{ last.created_by }}</p>{% endif %}
+    </div>
+    <a class="bk-btn gold go" href="#create">Back up now</a>
+  </section>
+
+  <div class="bk-layout">
+    <div>
+      <section class="bk-card" id="create">
+        <header><h2>Create a backup</h2><p>Saved on the server, ready to download. Takes about a minute for a typical school.</p></header>
+        <div class="bk-body">
+          <ul class="bk-opts">
+            <li><label><input type="checkbox" checked disabled><b>Database</b><span>Students, assessments, users, settings, messages and every other record. Always included.</span></label></li>
+            <li><label><input type="checkbox" id="o-files" checked><b>Uploaded files and Excel templates</b><span>Photos, imports, exports and your grading template ({{ file_size }} now).</span></label></li>
+            <li><label><input type="checkbox" id="o-logs" checked><b>Activity log</b><span>The audit trail of who did what.</span></label></li>
+            <li><label><input type="checkbox" id="o-software" checked><b>Software snapshot</b><span>A copy of the application code, for rebuilding the system on a new server.</span></label></li>
+          </ul>
+          <button class="bk-btn" id="create-btn" type="button" {{ 'disabled' if busy }}>Create backup</button>
+          {% if busy %}<span class="bk-sub" style="margin-left:10px;">Another backup or restore is running.</span>{% endif %}
+          <div class="bk-progress" id="create-progress" hidden>
+            <div class="bk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+            <p id="create-msg">Starting…</p>
+          </div>
+          <div class="bk-result" id="create-result" role="status" hidden></div>
+        </div>
+      </section>
+
+      <section class="bk-card">
+        <header><h2>Saved backups</h2><p>Kept on this server. The newest {{ keep.manual }} manual and {{ keep.scheduled }} scheduled backups are kept automatically.</p></header>
+        {% if entries %}
+        <div class="bk-scroll">
+          <table class="bk-table">
+            <thead><tr><th>Backup</th><th>Created</th><th>Contents</th><th>Size</th><th>Actions</th></tr></thead>
+            <tbody>
+              {% for e in entries %}
+              <tr class="{{ 'fresh' if e.name == new_name }}">
+                <td><span class="bk-badge {{ e.kind }}">{{ e.kind_label }}</span><div class="nm">{{ e.name }}</div>
+                  {% if e.error %}<div class="sub" style="color:var(--bk-rose);">{{ e.error }}</div>{% endif %}</td>
+                <td>{{ e.when or '–' }}<div class="sub">{{ e.ago }}{% if e.created_by %} · {{ e.created_by }}{% endif %}</div></td>
+                <td>{% if e.info %}{{ e.info.students if e.info.students is not none else '–' }} students<div class="sub">{{ e.info.assessments if e.info.assessments is not none else '–' }} assessments · {{ e.info.file_count }} files{% if e.info.software %} · software{% endif %}</div>{% else %}–{% endif %}</td>
+                <td>{{ e.size_label }}</td>
+                <td><div class="acts">
+                  <a class="bk-btn sm quiet" href="{{ url_for('backup.download', name=e.name) }}"><i class="bi bi-download"></i> Download</a>
+                  {% if not e.error %}<button class="bk-btn sm quiet" type="button" data-verify="{{ url_for('backup.verify', name=e.name) }}">Verify</button>
+                  <a class="bk-btn sm" href="{{ url_for('backup.restore_page', name=e.name) }}">Restore</a>{% endif %}
+                  <form method="post" action="{{ url_for('backup.delete', name=e.name) }}" data-delete="{{ e.name }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="bk-btn sm danger" type="submit">Delete</button></form>
+                </div><span class="bk-verify" data-verify-out hidden></span></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+          <div class="bk-empty"><strong>No backups yet</strong>Use "Create a backup" above to make the first one.</div>
+        {% endif %}
+      </section>
+
+      <section class="bk-card">
+        <header><h2>Import a backup</h2><p>Bring back data from a backup file downloaded earlier, or move data from another copy of the system.</p></header>
+        <div class="bk-body">
+          <div class="bk-drop">
+            <input type="file" id="up-file" accept=".zip,application/zip" aria-label="Backup file">
+            <button class="bk-btn" id="up-btn" type="button">Upload and review</button>
+          </div>
+          <div class="bk-progress" id="up-progress" hidden>
+            <div class="bk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+            <p id="up-msg">Uploading…</p>
+          </div>
+          <div class="bk-result" id="up-result" role="alert" hidden></div>
+          <p class="bk-note" style="margin-top:12px;">Nothing changes at this step. You will see exactly what the backup contains and confirm before anything is replaced. Largest file: {{ max_upload }} MB.</p>
+        </div>
+      </section>
+    </div>
+
+    <aside>
+      <section class="bk-card">
+        <header><h2>What is protected</h2><p>{{ db_backend|capitalize }} database, live right now</p></header>
+        <div class="bk-body">
+          <table class="bk-counts">
+            {% for r in live %}<tr><td>{{ r.name }}</td><td>{{ '{:,}'.format(r.rows) }}</td></tr>{% endfor %}
+            <tr class="total"><td>All records</td><td>{{ '{:,}'.format(live_total) }}</td></tr>
+          </table>
+          <p class="bk-note" style="margin-top:12px;">Plus {{ file_size }} of uploaded files and templates.</p>
+        </div>
+      </section>
+      <section class="bk-card">
+        <header><h2>Keep it safe</h2></header>
+        <div class="bk-body">
+          <div class="bk-tip"><b>Download a copy regularly.</b> Backups on the server sit on the same disk as the live data, so a disk failure would lose both.</div>
+          <p class="bk-note" style="margin-top:12px;">Keep downloaded backups somewhere private, such as a USB drive or a locked cloud folder. They contain student records and password hashes.</p>
+          <p class="bk-note">A <b>safety copy</b> is made automatically before every restore.</p>
+          <p class="bk-note" style="margin-bottom:0;">Free space for backups: <b>{{ free }}</b></p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var csrf = (document.querySelector('meta[name=csrf-token]') || {}).content || '{{ csrf_token() }}';
+  function post(url, body) {
+    return fetch(url, { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'Accept': 'application/json' }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Unexpected reply from the server (' + r.status + '). Reload the page.' }; }); });
+  }
+  function poll(jobId, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var fails = 0;
+      (function tick() {
+        fetch('{{ url_for("backup.index") }}job/' + jobId, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            fails = 0; if (!j.ok) return reject(new Error(j.error || 'Lost track of the job.'));
+            onProgress(j.percent || 0, j.message || '');
+            if (j.state === 'done') return resolve(j.result);
+            if (j.state === 'error') return reject(new Error(j.message || 'The job failed.'));
+            setTimeout(tick, 1200);
+          })
+          .catch(function () { if (++fails > 4) reject(new Error('Lost contact with the server.')); else setTimeout(tick, 2000); });
+      })();
+    });
+  }
+  function bar(root, pct, msg, msgEl) {
+    var b = root.querySelector('[role=progressbar]'); b.setAttribute('aria-valuenow', pct); b.firstElementChild.style.width = Math.max(pct, 2) + '%';
+    msgEl.textContent = msg + (pct ? ' (' + pct + '%)' : '');
+  }
+  function result(el, ok, text) { el.hidden = false; el.className = 'bk-result ' + (ok ? 'ok' : 'bad'); el.textContent = text; }
+
+  // ── create ──
+  var cbtn = document.getElementById('create-btn');
+  cbtn.addEventListener('click', function () {
+    var prog = document.getElementById('create-progress'), res = document.getElementById('create-result'), msg = document.getElementById('create-msg');
+    res.hidden = true; prog.hidden = false; cbtn.disabled = true; cbtn.textContent = 'Creating backup…'; bar(prog, 1, 'Starting', msg);
+    post('{{ url_for("backup.create") }}', { files: document.getElementById('o-files').checked, logs: document.getElementById('o-logs').checked,
+                                               software: document.getElementById('o-software').checked })
+      .then(function (r) { if (!r.ok) throw new Error(r.error); return poll(r.job_id, function (p, m) { bar(prog, p, m, msg); }); })
+      .then(function (out) {
+        bar(prog, 100, 'Done', msg);
+        result(res, true, 'Backup created (' + out.size + ' in ' + out.seconds + 's). Reloading the list…');
+        setTimeout(function () { location.href = '{{ url_for("backup.index") }}?new=' + encodeURIComponent(out.name); }, 1200);
+      })
+      .catch(function (e) { prog.hidden = true; result(res, false, e.message); cbtn.disabled = false; cbtn.textContent = 'Create backup'; });
+  });
+
+  // ── verify ──
+  document.querySelectorAll('[data-verify]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var out = btn.closest('td').querySelector('[data-verify-out]'); btn.disabled = true; out.hidden = false; out.className = 'bk-verify'; out.textContent = 'Checking…';
+      post(btn.dataset.verify).then(function (r) { if (!r.ok) throw new Error(r.error); return poll(r.job_id, function (p) { out.textContent = 'Checking… ' + p + '%'; }); })
+        .then(function (v) { out.className = 'bk-verify ' + (v.ok ? 'ok' : 'bad'); out.textContent = v.ok ? 'Verified: all ' + v.checked + ' items are intact.' : 'Problem: ' + v.problems.join('; '); })
+        .catch(function (e) { out.className = 'bk-verify bad'; out.textContent = e.message; })
+        .then(function () { btn.disabled = false; });
+    });
+  });
+
+  // ── delete ──
+  document.querySelectorAll('form[data-delete]').forEach(function (f) {
+    f.addEventListener('submit', function (e) { if (!confirm('Delete this backup permanently?\n\n' + f.dataset.delete)) e.preventDefault(); });
+  });
+
+  // ── upload (with real upload progress) ──
+  var ubtn = document.getElementById('up-btn'), ufile = document.getElementById('up-file');
+  ubtn.addEventListener('click', function () {
+    var res = document.getElementById('up-result'), prog = document.getElementById('up-progress'), msg = document.getElementById('up-msg');
+    res.hidden = true;
+    if (!ufile.files.length) return result(res, false, 'Choose a backup file first.');
+    var fd = new FormData(); fd.append('backup', ufile.files[0]); fd.append('csrf_token', csrf);
+    var xhr = new XMLHttpRequest(); xhr.open('POST', '{{ url_for("backup.upload") }}'); xhr.setRequestHeader('X-CSRFToken', csrf); xhr.setRequestHeader('Accept', 'application/json');
+    prog.hidden = false; ubtn.disabled = true; bar(prog, 1, 'Uploading', msg);
+    xhr.upload.onprogress = function (e) { if (e.lengthComputable) bar(prog, Math.round(100 * e.loaded / e.total), e.loaded === e.total ? 'Checking the file' : 'Uploading', msg); };
+    xhr.onload = function () {
+      var r; try { r = JSON.parse(xhr.responseText); } catch (x) { r = { ok: false, error: 'Unexpected reply from the server (' + xhr.status + ').' }; }
+      if (r.ok) { location.href = r.redirect; return; }
+      prog.hidden = true; ubtn.disabled = false; result(res, false, r.error);
+    };
+    xhr.onerror = function () { prog.hidden = true; ubtn.disabled = false; result(res, false, 'The upload failed. Check the connection and try again.'); };
+    xhr.send(fd);
+  });
+})();
+</script>
+{% endblock %}

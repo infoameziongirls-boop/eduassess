@@ -1009,6 +1009,8 @@ app.register_blueprint(promotion_bp)
 app.register_blueprint(archive_bp)
 app.register_blueprint(support_bp)
 app.register_blueprint(raw_scores_bp)
+from backup_routes import backup_bp
+app.register_blueprint(backup_bp)
 
 # CSRF tokens are a browser/session-cookie defense and don't apply to a
 # Bearer-token-authenticated JSON API (there's no cookie for a forged
