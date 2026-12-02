@@ -1146,6 +1146,11 @@
                     <a class="s-link {% if request.endpoint and 'assessments_list' in request.endpoint %}active{% endif %}" href="{{ url_for('assessments_list') }}">
                         <i class="bi bi-clipboard-data"></i> Assessments
                     </a>
+                    {% if current_user.is_teacher() %}
+                    <a class="s-link {% if request.endpoint and request.endpoint.startswith('raw_scores.') %}active{% endif %}" href="{{ url_for('raw_scores.index') }}">
+                        <i class="bi bi-clipboard-data"></i> Raw Scores
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </div>

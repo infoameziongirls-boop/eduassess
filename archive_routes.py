@@ -26,6 +26,7 @@ Needing Attention" panel — keep that name if you rename anything here.
 """
 from __future__ import annotations
 from datetime import datetime, timezone
+import re
 
 from flask import Blueprint, render_template, abort, current_app
 from flask_login import login_required, current_user
@@ -71,7 +72,13 @@ def _academic_year_sort_key(label: str):
 
 def _term_label(term: str) -> str:
     labels = {'term1': 'Semester 1', 'term2': 'Semester 2', 'term3': 'Semester 3'}
-    return labels.get(term, term.replace('_', ' ').title() if term else 'Unspecified Semester')
+    if term in labels:
+        return labels[term]
+    text = str(term or '').replace('_', ' ').strip()
+    match = re.fullmatch(r'term\s*(\d+)', text, re.IGNORECASE)
+    if match:
+        return f'Semester {match.group(1)}'
+    return re.sub(r'\bterm\b', 'Semester', text, flags=re.IGNORECASE) or 'Unspecified Semester'
 
 
 def _term_sort_key(term: str):

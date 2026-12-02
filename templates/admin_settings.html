@@ -40,7 +40,7 @@
                     <div class="row g-3 mb-4">
                         <div class="col-md-6">
                             <label class="form-label">{{ form.current_session.label.text }}</label>
-                            {{ form.current_session(class="form-control", placeholder="e.g., First Term") }}
+                            {{ form.current_session(class="form-control", placeholder="e.g., First Semester") }}
                         </div>
                         <div class="col-md-6">
                             <div style="margin-top:28px;">
@@ -131,9 +131,9 @@
             <div class="card-header"><span class="card-title">Current Configuration</span></div>
             <div class="card-body" style="padding:16px;">
                 {% set cfg = [
-                    ('Semester', dict(config.TERMS).get(settings.current_term, settings.current_term)),
+                    ('Semester', dict(config.TERMS).get(settings.current_term, settings.current_term)|semester_label),
                     ('Academic Year', settings.current_academic_year),
-                    ('Session', settings.current_session),
+                    ('Session', settings.current_session|semester_label),
                 ] %}
                 {% for label, val in cfg %}
                 <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);">

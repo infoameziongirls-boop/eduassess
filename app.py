@@ -731,6 +731,17 @@ def format_datetime(value, fmt='%Y-%m-%d %H:%M'):
         return str(value)
 
 
+@app.template_filter('semester_label')
+def format_semester_label(value):
+    if value is None:
+        return ''
+    text = str(value).strip()
+    match = re.fullmatch(r'term\s*(\d+)', text, re.IGNORECASE)
+    if match:
+        return f'Semester {match.group(1)}'
+    return re.sub(r'\bterm\b', 'Semester', text, flags=re.IGNORECASE)
+
+
 # ---------------------------------------------------------------------------
 # Normalisation helpers
 # ---------------------------------------------------------------------------
@@ -1602,7 +1613,7 @@ def build_academic_transcript(student):
 
             year_terms.append({
                 'term_key': term_key,
-                'term_label': term_labels.get(term_key, term_key),
+                'term_label': format_semester_label(term_labels.get(term_key, term_key)),
                 'grades': grades,
                 'cumulative_gpa': running_cum_gpa,
                 'credits_earned': _credits_from_best8(),
@@ -4026,7 +4037,7 @@ def assessments_archived():
             [{
                 'term': t or 'unknown',
                 'raw_term': t or '',
-                'term_label': term_label_map.get(t, (t or 'Unknown Semester')),
+                'term_label': format_semester_label(term_label_map.get(t, t or 'Unknown Semester')),
                 'count': cnt,
                 'student_count': stu_cnt,
             } for t, cnt, stu_cnt in rows],

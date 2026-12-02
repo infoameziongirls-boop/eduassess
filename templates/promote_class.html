@@ -537,7 +537,7 @@
       </div>
       <div class="hero-divider"></div>
       <div class="hero-stat">
-        <span class="num">{{ dict(terms).get(current_term, current_term) }}</span>
+        <span class="num">{{ dict(terms).get(current_term, current_term)|semester_label }}</span>
         <span class="lbl">Current Semester</span>
       </div>
     </div>

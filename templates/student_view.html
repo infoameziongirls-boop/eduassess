@@ -313,7 +313,7 @@
                             <strong style="font-size:.8rem;color:{% if pct >= 70 %}var(--green){% elif pct >= 50 %}var(--amber){% else %}var(--rose){% endif %};">{{ "%.1f"|format(pct) }}%</strong>
                         </div>
                     </td>
-                    <td style="font-size:.75rem;color:var(--ink-4);">{{ dict(config.TERMS).get(a.term, a.term or '—') }}<br>{{ a.session or '—' }}</td>
+                    <td style="font-size:.75rem;color:var(--ink-4);">{{ dict(config.TERMS).get(a.term, a.term or '—')|semester_label }}<br>{{ a.session|semester_label if a.session else '—' }}</td>
                     <td style="font-size:.75rem;color:var(--ink-4);">{{ a.date_recorded.strftime('%Y-%m-%d') }}</td>
                     <td>
                         {% if current_user.is_admin() or (current_user.is_teacher() and a.teacher_id == current_user.id) %}

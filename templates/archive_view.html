@@ -231,7 +231,7 @@ table.at{width:100%;border-collapse:separate;border-spacing:0;min-width:800px}
   {% endif %}
   {% if selected_term %}
   <span class="crumb-sep">/</span>
-  <span class="crumb-current">{{ terms|selectattr('0', 'equalto', selected_term)|map(attribute='1')|first or selected_term }}</span>
+  <span class="crumb-current">{{ (terms|selectattr('0', 'equalto', selected_term)|map(attribute='1')|first or selected_term)|semester_label }}</span>
   {% endif %}
 </div>
 
@@ -399,7 +399,7 @@ table.at{width:100%;border-collapse:separate;border-spacing:0;min-width:800px}
             <td>{{ assessment.class_name }}</td>
             <td><div class="score-v">{{ assessment.score }}</div><div class="score-pct">{{ '%.1f'|format(assessment.get_percentage()) }}%</div></td>
             <td class="grade">{{ assessment.get_grade_letter() }}</td>
-            <td>{{ dict(config.TERMS).get(assessment.term, assessment.term or '—') }}</td>
+            <td>{{ dict(config.TERMS).get(assessment.term, assessment.term or '—')|semester_label }}</td>
             <td>{{ assessment.academic_year }}</td>
             <td>{{ assessment.assessor or 'N/A' }}</td>
             <td class="dt">{{ assessment.date_recorded.strftime('%d %b %Y') }}</td>

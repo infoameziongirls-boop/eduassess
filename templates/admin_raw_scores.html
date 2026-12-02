@@ -31,7 +31,6 @@
     <button type="button" class="rs-cell{{ ' blank' if not cell }}{{ ' adjusted' if (row.subject, p.key) in adjusted }}"
             data-subject="{{ row.subject }}" data-subject-label="{{ row.display }}"
             data-category="{{ p.key }}" data-category-label="{{ p.full }}"
-            data-session="{{ (cell.session if cell else row.session) or '' }}"
             data-max="{{ (cell.max if cell else p.max)|raw_fmt }}" data-score="{{ cell.score|raw_fmt if cell else '' }}"
             aria-label="{{ p.full }}, {{ row.display }}: {{ (cell.score|raw_fmt ~ ' out of ' ~ cell.max|raw_fmt) if cell else 'not recorded' }}. Adjust.">
       {% if cell %}<span class="v">{{ cell.score|raw_fmt }}</span>{% if cell.count > 1 %}<span class="dup">{{ cell.count }} records</span>{% endif %}{% else %}<span class="v">Add</span>{% endif %}
@@ -185,7 +184,7 @@
   <div class="rs-top">
     <div>
       <h1 class="rs-title">Raw Scores</h1>
-      <p class="rs-sub">{% if school and school.school_name %}{{ school.school_name }} · {% endif %}Every student's marks, by class and subject. Select any mark to adjust it.</p>
+      <p class="rs-sub">{% if school and school.school_name %}{{ school.school_name }} · {% endif %}{% if current_user.is_teacher() %}Your assigned classes · {{ current_user.get_subject_display() }} only. Select a mark to update it.{% else %}Every student's marks, by class and subject. Select any mark to adjust it.{% endif %}</p>
     </div>
     <span class="rs-chip">{{ term|term_label }} · {{ year }}</span>
   </div>
@@ -197,11 +196,15 @@
       <select id="rs-year" name="academic_year" data-auto>{% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}</select></div>
     <div><label for="rs-class">Class</label>
       <select id="rs-class" name="class_name" data-auto><option value="">Choose a class</option>{% for c in classes %}<option value="{{ c }}" {{ 'selected' if c == class_name }}>{{ c }}</option>{% endfor %}</select></div>
+    {% if current_user.is_admin() %}
     <div><label for="rs-area">Study area</label>
       <select id="rs-area" name="study_area" data-auto><option value="">All study areas</option>{% for key, label in areas %}<option value="{{ key }}" {{ 'selected' if key == study_area }}>{{ label }}</option>{% endfor %}</select></div>
     <div><label for="rs-subject">Subject</label>
       <select id="rs-subject" name="subject" data-auto {{ 'disabled' if not subject_options }}>
         <option value="">All subjects (overview)</option>{% for key, label in subject_options %}<option value="{{ key }}" {{ 'selected' if key == subject }}>{{ label }}</option>{% endfor %}</select></div>
+    {% else %}
+    <div><label>Assigned subject</label><input value="{{ current_user.get_subject_display() }}" readonly></div>
+    {% endif %}
     <div><label for="rs-q">Student name or number</label>
       <input id="rs-q" type="search" name="q" value="{{ q }}" autocomplete="off"></div>
     <div><button class="rs-btn" type="submit" style="width:100%;">Show scores</button></div>
@@ -228,15 +231,15 @@
   {# ───────── start ───────── #}
   {% if mode == 'start' %}
     <section class="rs-card rs-empty">
-      <strong>Choose a class to begin</strong>
-      Pick a class above to see every student's results. Leave the subject on "All subjects" for an overview, or choose one subject to see all of its marks.
+      <strong>{% if current_user.is_teacher() %}No students found for your assigned classes{% else %}Choose a class to begin{% endif %}</strong>
+      {% if current_user.is_teacher() %}Choose one of your assigned classes, or clear the class filter to see all students in your assigned classes.{% else %}Pick a class above to see every student's results. Leave the subject on "All subjects" for an overview, or choose one subject to see all of its marks.{% endif %}
     </section>
 
   {# ───────── overview ───────── #}
   {% elif mode == 'overview' %}
     <section class="rs-card">
       <div class="rs-bar">
-        <div><h2>{{ class_name or 'Search results' }}{% if study_area %} · {{ study_area|replace('_',' ')|title }}{% endif %}</h2>
+        <div><h2>{{ class_name or ('Your assigned classes' if current_user.is_teacher() else 'Search results') }}{% if study_area %} · {{ study_area|replace('_',' ')|title }}{% endif %}</h2>
           <div class="meta">{{ cohort_size }} student{{ '' if cohort_size == 1 else 's' }} · final mark and grade for each subject</div></div>
         <div class="acts">{% if class_name %}<a class="rs-btn quiet" target="_blank" rel="noopener"
           href="{{ url_for('raw_scores.print_class', class_name=class_name, study_area=(study_area or None), term=term, academic_year=year) }}"><i class="bi bi-printer"></i> Print statements</a>{% endif %}</div>
@@ -282,7 +285,7 @@
     <section class="rs-card">
       <div class="rs-bar">
         <div><h2>{{ subject_label }}</h2>
-          <div class="meta">{{ class_name or 'Search results' }}{% if study_area %} · {{ study_area|replace('_',' ')|title }}{% endif %} · {{ term|term_label }}, {{ year }}</div></div>
+          <div class="meta">{{ class_name or ('Your assigned classes' if current_user.is_teacher() else 'Search results') }}{% if study_area %} · {{ study_area|replace('_',' ')|title }}{% endif %} · {{ term|term_label }}, {{ year }}</div></div>
         <div class="acts">{% if class_name %}<a class="rs-btn quiet" target="_blank" rel="noopener"
           href="{{ url_for('raw_scores.print_class', class_name=class_name, study_area=(study_area or None), term=term, academic_year=year) }}"><i class="bi bi-printer"></i> Print statements</a>{% endif %}</div>
       </div>
@@ -313,7 +316,7 @@
         <div class="rs-note">
           <span><i class="sw"></i>Adjusted marks are shaded after you save a change</span>
           <span>Total class score adds Individual Assessments, Group Project, Practical and Mid Sem, as the school's Excel template does. The final mark is half the class score plus half the exam score.</span>
-          {% if stats.without_marks %}<span>{{ stats.without_marks }} student{{ '' if stats.without_marks == 1 else 's' }} in this selection {{ 'has' if stats.without_marks == 1 else 'have' }} no {{ subject_label }} marks and {{ 'is' if stats.without_marks == 1 else 'are' }} not listed.</span>{% endif %}
+          {% if stats.without_marks %}<span>{{ stats.without_marks }} student{{ '' if stats.without_marks == 1 else 's' }} in this selection {{ 'has' if stats.without_marks == 1 else 'have' }} no {{ subject_label }} marks{% if current_user.is_teacher() %}; use an empty cell above to enter the first score.{% else %} and {{ 'is' if stats.without_marks == 1 else 'are' }} not listed.{% endif %}</span>{% endif %}
         </div>
       {% else %}
         <div class="rs-empty"><strong>No {{ subject_label }} marks found</strong>Nobody in this selection has {{ subject_label }} marks for {{ term|term_label }}, {{ year }}.</div>
@@ -324,7 +327,7 @@
   {% elif mode == 'student' %}
     <section class="rs-card">
       <div class="rs-bar">
-        <div><h2>{{ student.full_name() }}</h2>
+        <div><h2>{{ student.full_name() }}{% if current_user.is_teacher() %} · {{ current_user.get_subject_display() }}{% endif %}</h2>
           <div class="meta">{{ student.student_number }}{% if student.get_class_display() %} · {{ student.get_class_display() }}{% endif %}{% if student.get_study_area_display() %} · {{ student.get_study_area_display() }}{% endif %} · {{ term|term_label }}, {{ year }}</div></div>
         <div class="acts"><a class="rs-btn" target="_blank" rel="noopener"
           href="{{ url_for('raw_scores.print_student', student_id=student.id, term=term, academic_year=year) }}"><i class="bi bi-printer"></i> Print statement</a></div>
@@ -341,7 +344,7 @@
             </tbody>
             {% if sheet|length > 1 %}
             <tfoot><tr>
-              <th class="nm stick" scope="row" style="padding-left:14px;text-align:left;">All subjects</th><td colspan="8"></td>
+              <th class="nm stick" scope="row" style="padding-left:14px;text-align:left;">{{ 'Subject totals' if current_user.is_teacher() else 'All subjects' }}</th><td colspan="8"></td>
               <td data-sum-total>{{ summary.total|raw_fmt }}<small style="display:block;font-weight:500;color:var(--rs-muted);font-size:.66rem;">out of {{ summary.max|raw_fmt }}</small></td>
               <td data-sum-class>{{ summary.avg_class|raw_fmt if summary.avg_class is not none else '–' }}<small style="display:block;font-weight:500;color:var(--rs-muted);font-size:.66rem;">average</small></td>
               <td></td>
@@ -466,8 +469,7 @@
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'Accept': 'application/json' },
       body: JSON.stringify({ student_id: c.student, subject: d.subject, category: d.category, term: t.term,
-                             academic_year: t.year, session: d.session || null,
-                             score: score, reason: reasonEl.value })
+                             academic_year: t.year, score: score, reason: reasonEl.value })
     }).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: 'Unexpected reply from the server (' + r.status + '). Reload and try again.' }; });
     }).then(function (res) {

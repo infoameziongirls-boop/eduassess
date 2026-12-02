@@ -1,5 +1,12 @@
 from types import SimpleNamespace
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import raw_score_routes
+from app import app, db, format_semester_label
+from models import ActivityLog, Assessment, Student, User
 from raw_score_routes import _rows_from_records, term_label
 from template_updater import calculate_scores_from_template
 
@@ -60,3 +67,215 @@ def test_missing_group_subtotals_stay_blank():
 def test_term_label_uses_semester_wording():
     assert term_label('term1') == 'Semester 1'
     assert term_label('First Term') == 'First Semester'
+    assert term_label('TERM 3') == 'Semester 3'
+
+
+@pytest.mark.parametrize(
+    ('value', 'expected'),
+    [
+        ('term1', 'Semester 1'),
+        ('Term 2', 'Semester 2'),
+        ('First Term', 'First Semester'),
+        ('First Semester', 'First Semester'),
+        (None, ''),
+    ],
+)
+def test_app_semester_label_preserves_values_and_formats_display(value, expected):
+    assert format_semester_label(value) == expected
+
+
+def test_teacher_scope_filters_to_assigned_class_and_subject(monkeypatch):
+    teacher = SimpleNamespace(
+        is_authenticated=True,
+        is_admin=lambda: False,
+        is_teacher=lambda: True,
+        subject='mathematics',
+        get_classes_list=lambda: ['Form 1'],
+    )
+    monkeypatch.setattr(raw_score_routes, 'current_user', teacher)
+    with app.app_context():
+        engine = create_engine('sqlite:///:memory:')
+        db.Model.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        try:
+            assigned_student = Student(
+                student_number='RAW-TEST-1', first_name='Assigned', last_name='Student',
+                class_name='Form 1',
+            )
+            other_class_student = Student(
+                student_number='RAW-TEST-2', first_name='Other', last_name='Class',
+                class_name='Form 2',
+            )
+            session.add_all([assigned_student, other_class_student])
+            session.flush()
+            session.add_all([
+                Assessment(student_id=assigned_student.id, category='ica1',
+                           subject='Mathematics', score=70, max_score=100),
+                Assessment(student_id=assigned_student.id, category='ica1',
+                           subject='English Language', score=80, max_score=100),
+                Assessment(student_id=other_class_student.id, category='ica1',
+                           subject='Mathematics', score=90, max_score=100),
+            ])
+            session.flush()
+
+            query = (session.query(Assessment)
+                     .join(Student, Student.id == Assessment.student_id)
+                     .filter(Student.class_name.in_(raw_score_routes._teacher_classes())))
+            scoped = raw_score_routes._teacher_subject_filter(query)
+
+            assert scoped.with_entities(Assessment.subject, Student.class_name).all() == [
+                ('Mathematics', 'Form 1'),
+            ]
+        finally:
+            session.close()
+            engine.dispose()
+
+
+def test_raw_score_guard_allows_assigned_teacher_and_admin(monkeypatch):
+    with app.test_request_context('/admin/raw-scores/'):
+        teacher = SimpleNamespace(
+            is_authenticated=True,
+            is_admin=lambda: False,
+            is_teacher=lambda: True,
+            subject='mathematics',
+            get_classes_list=lambda: ['Form 1'],
+        )
+        monkeypatch.setattr(raw_score_routes, 'current_user', teacher)
+        assert raw_score_routes._admin_or_assigned_teacher() is None
+
+        admin = SimpleNamespace(
+            is_authenticated=True,
+            is_admin=lambda: True,
+            is_teacher=lambda: False,
+        )
+        monkeypatch.setattr(raw_score_routes, 'current_user', admin)
+        assert raw_score_routes._admin_or_assigned_teacher() is None
+
+
+@pytest.mark.parametrize(
+    'user',
+    [
+        SimpleNamespace(is_authenticated=True, is_admin=lambda: False,
+                        is_teacher=lambda: False),
+        SimpleNamespace(is_authenticated=True, is_admin=lambda: False,
+                        is_teacher=lambda: True, subject='mathematics',
+                        get_classes_list=lambda: []),
+        SimpleNamespace(is_authenticated=True, is_admin=lambda: False,
+                        is_teacher=lambda: True, subject='',
+                        get_classes_list=lambda: ['Form 1']),
+    ],
+)
+def test_raw_score_guard_rejects_non_admins_without_teacher_scope(monkeypatch, user):
+    from werkzeug.exceptions import Forbidden
+
+    with app.test_request_context('/admin/raw-scores/'):
+        monkeypatch.setattr(raw_score_routes, 'current_user', user)
+        with pytest.raises(Forbidden):
+            raw_score_routes._admin_or_assigned_teacher()
+
+
+def test_teacher_can_enter_first_mark_for_assigned_subject(monkeypatch):
+    with app.app_context():
+        engine = create_engine('sqlite:///:memory:')
+        db.Model.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        try:
+            teacher = User(username='raw-score-teacher', password_hash='test', role='teacher',
+                           subject='mathematics')
+            teacher.set_classes_list(['Form 1'])
+            student = Student(student_number='RAW-TEST-3', first_name='New', last_name='Student',
+                              class_name='Form 1')
+            session.add_all([teacher, student])
+            session.commit()
+
+            monkeypatch.setattr(raw_score_routes, 'current_user', teacher)
+            monkeypatch.setattr(raw_score_routes, 'db', SimpleNamespace(session=session))
+            monkeypatch.setattr(raw_score_routes, '_setting', lambda: None)
+            monkeypatch.setattr(Assessment, 'query', session.query(Assessment))
+            monkeypatch.setattr(ActivityLog, 'query', session.query(ActivityLog))
+
+            with app.test_request_context(
+                '/admin/raw-scores/adjust',
+                method='POST',
+                json={
+                    'student_id': student.id, 'subject': 'mathematics', 'category': 'ica1',
+                    'term': 'term1', 'academic_year': '2026', 'score': 45,
+                    'reason': 'First subject mark entered',
+                },
+            ):
+                response = raw_score_routes.adjust()
+
+            status = response[1] if isinstance(response, tuple) else 200
+            response_body = response[0] if isinstance(response, tuple) else response
+            assert response_body.get_json()['ok'] is True, response_body.get_json()
+            assert status == 200
+            record = session.query(Assessment).one()
+            log = session.query(ActivityLog).one()
+            assert (record.subject, record.score, record.teacher_id) == (
+                'mathematics', 45, teacher.id,
+            )
+            assert log.user_id == teacher.id
+        finally:
+            session.close()
+            engine.dispose()
+
+
+def test_teacher_sheet_includes_class_students_without_marks(monkeypatch):
+    teacher = SimpleNamespace(
+        is_authenticated=True,
+        is_admin=lambda: False,
+        is_teacher=lambda: True,
+        subject='mathematics',
+        get_classes_list=lambda: ['Form 1'],
+    )
+    assigned = SimpleNamespace(id=1, full_name=lambda: 'Assigned Student')
+    no_marks = SimpleNamespace(id=2, full_name=lambda: 'No Marks Student')
+    mark = SimpleNamespace(
+        id=1, subject='Mathematics', category='ica1', score=70, max_score=100,
+        session=None, get_subject_display=lambda: 'Mathematics',
+    )
+    monkeypatch.setattr(raw_score_routes, 'current_user', teacher)
+
+    with app.test_request_context('/admin/raw-scores/'):
+        entries, stats = raw_score_routes._subject_sheet(
+            [assigned, no_marks], {assigned.id: [mark]}, 'mathematics',
+        )
+
+    assert [entry['student'].id for entry in entries] == [1, 2]
+    assert entries[1]['row']['cells'] == {}
+    assert stats['count'] == 1
+    assert stats['without_marks'] == 1
+
+
+@pytest.mark.parametrize(
+    ('student_class', 'subject'),
+    [('Form 1', 'english_language'), ('Form 2', 'mathematics')],
+)
+def test_teacher_cannot_adjust_another_subject_or_class(monkeypatch, student_class, subject):
+    teacher = SimpleNamespace(
+        is_authenticated=True,
+        is_admin=lambda: False,
+        is_teacher=lambda: True,
+        subject='mathematics',
+        get_classes_list=lambda: ['Form 1'],
+    )
+    student = SimpleNamespace(id=9, class_name=student_class)
+    monkeypatch.setattr(raw_score_routes, 'current_user', teacher)
+    monkeypatch.setattr(
+        raw_score_routes, 'db',
+        SimpleNamespace(session=SimpleNamespace(get=lambda *_args: student)),
+    )
+
+    with app.test_request_context(
+        '/admin/raw-scores/adjust',
+        method='POST',
+        json={
+            'student_id': 9, 'subject': subject, 'category': 'ica1',
+            'term': 'term1', 'academic_year': '2026', 'score': 75,
+            'reason': 'Verified marking correction',
+        },
+    ):
+        response, status = raw_score_routes.adjust()
+
+    assert status == 403
+    assert response.get_json()['ok'] is False
