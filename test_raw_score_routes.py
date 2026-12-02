@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import raw_score_routes
+import app as app_module
 from app import app, db, format_semester_label
 from models import ActivityLog, Assessment, Student, User
 from raw_score_routes import _rows_from_records, term_label
@@ -131,6 +132,95 @@ def test_teacher_scope_filters_to_assigned_class_and_subject(monkeypatch):
             engine.dispose()
 
 
+def test_teacher_roster_only_includes_students_who_offer_assigned_subject(monkeypatch):
+    teacher = SimpleNamespace(
+        is_authenticated=True,
+        is_admin=lambda: False,
+        is_teacher=lambda: True,
+        subject='music',
+        get_classes_list=lambda: ['Form 1'],
+    )
+    curriculum = {
+        'arts_music': {'core': [], 'electives': ['music']},
+        'arts_economics': {'core': [], 'electives': ['economics']},
+    }
+
+    with app.app_context():
+        engine = create_engine('sqlite:///:memory:')
+        db.Model.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        try:
+            music_student = Student(
+                student_number='RAW-MUSIC-1', first_name='Music', last_name='Student',
+                class_name='Form 1', study_area='arts_music',
+            )
+            economics_student = Student(
+                student_number='RAW-ECONOMICS-1', first_name='Economics', last_name='Student',
+                class_name='Form 1', study_area='arts_economics',
+            )
+            session.add_all([music_student, economics_student])
+            session.flush()
+
+            monkeypatch.setattr(Student, 'query', session.query(Student))
+            monkeypatch.setattr(app_module, '_get_study_area_subjects_config',
+                                lambda: curriculum)
+            monkeypatch.setattr(raw_score_routes, 'current_user', teacher)
+
+            with app.test_request_context('/admin/raw-scores/'):
+                visible = raw_score_routes._roster_query('Form 1', '', '').all()
+                assert [student.id for student in visible] == [music_student.id]
+                assert raw_score_routes._teacher_student_allowed(music_student)
+                assert not raw_score_routes._teacher_student_allowed(economics_student)
+        finally:
+            session.close()
+            engine.dispose()
+
+
+def test_teacher_roster_without_curriculum_uses_existing_subject_marks(monkeypatch):
+    teacher = SimpleNamespace(
+        is_authenticated=True,
+        is_admin=lambda: False,
+        is_teacher=lambda: True,
+        subject='music',
+        get_classes_list=lambda: ['Form 1'],
+    )
+
+    with app.app_context():
+        engine = create_engine('sqlite:///:memory:')
+        db.Model.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        try:
+            music_student = Student(
+                student_number='RAW-MUSIC-2', first_name='Music', last_name='Student',
+                class_name='Form 1',
+            )
+            economics_student = Student(
+                student_number='RAW-ECONOMICS-2', first_name='Economics', last_name='Student',
+                class_name='Form 1',
+            )
+            session.add_all([music_student, economics_student])
+            session.flush()
+            session.add_all([
+                Assessment(student_id=music_student.id, category='ica1',
+                           subject='Music', score=70, max_score=100, archived=False),
+                Assessment(student_id=economics_student.id, category='ica1',
+                           subject='Economics', score=80, max_score=100, archived=False),
+            ])
+            session.flush()
+
+            monkeypatch.setattr(Student, 'query', session.query(Student))
+            monkeypatch.setattr(raw_score_routes, 'db', SimpleNamespace(session=session))
+            monkeypatch.setattr(app_module, '_get_study_area_subjects_config', lambda: {})
+            monkeypatch.setattr(raw_score_routes, 'current_user', teacher)
+
+            with app.test_request_context('/admin/raw-scores/'):
+                visible = raw_score_routes._roster_query('Form 1', '', '').all()
+                assert [student.id for student in visible] == [music_student.id]
+        finally:
+            session.close()
+            engine.dispose()
+
+
 def test_raw_score_guard_allows_assigned_teacher_and_admin(monkeypatch):
     with app.test_request_context('/admin/raw-scores/'):
         teacher = SimpleNamespace(
@@ -184,7 +274,7 @@ def test_teacher_can_enter_first_mark_for_assigned_subject(monkeypatch):
                            subject='mathematics')
             teacher.set_classes_list(['Form 1'])
             student = Student(student_number='RAW-TEST-3', first_name='New', last_name='Student',
-                              class_name='Form 1')
+                              class_name='Form 1', study_area='science')
             session.add_all([teacher, student])
             session.commit()
 
@@ -193,6 +283,10 @@ def test_teacher_can_enter_first_mark_for_assigned_subject(monkeypatch):
             monkeypatch.setattr(raw_score_routes, '_setting', lambda: None)
             monkeypatch.setattr(Assessment, 'query', session.query(Assessment))
             monkeypatch.setattr(ActivityLog, 'query', session.query(ActivityLog))
+            monkeypatch.setattr(Student, 'query', session.query(Student))
+            monkeypatch.setattr(app_module, '_get_study_area_subjects_config', lambda: {
+                'science': {'core': ['mathematics'], 'electives': []},
+            })
 
             with app.test_request_context(
                 '/admin/raw-scores/adjust',

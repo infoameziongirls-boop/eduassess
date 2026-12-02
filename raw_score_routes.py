@@ -24,7 +24,8 @@ that function, a cell showing several records for the same mark shows the BEST
 one (scores_from_assessments keeps the highest).
 
 Admins can view all subjects and students. Teachers are restricted to their
-assigned classes and subject on every view, print, and adjustment request.
+assigned classes, subject, and eligible student study areas on every view,
+print, and adjustment request.
 
 INSTALLATION (3 steps)
 ──────────────────────
@@ -66,7 +67,7 @@ from functools import wraps
 from flask import (Blueprint, abort, current_app, jsonify, render_template,
                    has_request_context, request)
 from flask_login import current_user
-from sqlalchemy import func, or_
+from sqlalchemy import false, func, or_
 from sqlalchemy.exc import SQLAlchemyError
 
 from db import db
@@ -167,7 +168,28 @@ def _teacher_subject_filter(query):
 
 def _teacher_student_allowed(student):
     return (student is not None
-            and student.class_name in _teacher_classes())
+            and student.class_name in _teacher_classes()
+            and _teacher_roster_query().filter(Student.id == student.id).first() is not None)
+
+
+def _teacher_roster_query():
+    """Students this teacher may assess in the assigned subject."""
+    from app import (
+        _get_study_area_subjects_config,
+        _is_study_area_subjects_configured,
+        get_teacher_students_query,
+    )
+
+    query = get_teacher_students_query(current_user)
+    if query is None:
+        return Student.query.filter(false())
+
+    if not _is_study_area_subjects_configured(_get_study_area_subjects_config()):
+        subject_student_ids = db.session.query(Assessment.student_id).filter(_not_archived())
+        subject_student_ids = _teacher_subject_filter(subject_student_ids)
+        query = query.filter(Student.id.in_(subject_student_ids))
+
+    return query
 
 
 def _is_teacher_request():
@@ -277,7 +299,7 @@ def _filter_options():
 
 
 def _roster_query(class_name, study_area, text):
-    query = Student.query
+    query = _teacher_roster_query() if _is_teacher_request() else Student.query
     if class_name:
         query = query.filter(Student.class_name == class_name)
     if study_area:
