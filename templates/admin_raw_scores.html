@@ -162,7 +162,7 @@
   .rs-hist li:last-child { border: 0; }
   .rs-hist .why { display: block; color: var(--rs-muted); }
 
-  dialog.rs-dlg { border: 1px solid var(--rs-line2); border-radius: 14px; padding: 0; width: min(440px, calc(100vw - 32px)); color: var(--rs-ink); background: #fff; }
+  dialog.rs-dlg { border: 1px solid var(--rs-line2); border-radius: 14px; padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; color: var(--rs-ink); background: #fff; }
   dialog.rs-dlg::backdrop { background: rgba(11, 22, 35, .55); }
   .rs-dlg form { padding: 22px; display: grid; gap: 14px; }
   .rs-dlg h3 { font-family: var(--font-display, inherit); font-size: 1.15rem; font-weight: 700; margin: 0; }
@@ -171,7 +171,7 @@
   .rs-dlg .hint { color: var(--rs-muted); font-size: .78rem; margin-top: 3px; }
   .rs-dlg .err { background: var(--rs-danger-wash); color: var(--rs-danger); padding: 8px 10px; border-radius: 8px; font-size: .85rem; }
   .rs-dlg .err[hidden] { display: none; }
-  .rs-dlg .btns { display: flex; justify-content: flex-end; gap: 10px; }
+  .rs-dlg .btns { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; padding-top: 8px; background: #fff; }
   .rs-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--rs-ink); color: #fff; padding: 10px 18px; border-radius: 8px; font-size: .9rem; z-index: 2000; }
   .rs-toast[hidden] { display: none; }
   .rs :focus-visible, .rs-dlg :focus-visible { outline: 3px solid var(--rs-gold); outline-offset: 2px; }
@@ -372,8 +372,6 @@
       </div>
     </section>
   {% endif %}
-</div>
-
 <dialog class="rs-dlg" id="rs-dialog" aria-labelledby="rs-dlg-title">
   <form method="dialog" id="rs-form" novalidate>
     <h3 id="rs-dlg-title">Adjust score</h3>
@@ -390,6 +388,7 @@
   </form>
 </dialog>
 <div class="rs-toast" id="rs-toast" role="status" hidden></div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
