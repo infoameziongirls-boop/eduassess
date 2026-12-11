@@ -873,7 +873,7 @@ from excel_utils import (ExcelTemplateHandler, ExcelBulkImporter,
                          create_question_import_template,
                          ClassScoreSheetImporter,
                          create_class_scoresheet_template)
-from analytics import get_class_performance_summary, get_grade_distribution
+from analytics import get_analytics_report
 from api_v1 import api_bp
 from promotion_routes import promotion_bp
 from archive_routes import archive_bp
@@ -2882,21 +2882,47 @@ def parent_dashboard():
 @app.route('/analytics')
 @login_required
 def analytics_dashboard():
-    if current_user.is_student():
+    if not (current_user.is_admin() or current_user.is_teacher()):
         abort(403)
-    subject    = request.args.get('subject')
-    class_name = request.args.get('class')
-    study_area = request.args.get('study_area')
-    tid        = current_user.id if current_user.is_teacher() else None
+    archived = request.args.get('archived') == '1'
+    settings = Setting.query.first()
+
+    selected_year = request.args.get('year')
+    if selected_year is None:
+        selected_year = settings.current_academic_year if settings and not archived else None
+    else:
+        selected_year = selected_year or None
+
+    selected_term = request.args.get('term')
+    if selected_term is None:
+        selected_term = settings.current_term if settings and not archived else None
+    else:
+        selected_term = selected_term or None
+
+    selected_subject = (
+        current_user.subject if current_user.is_teacher()
+        else request.args.get('subject') or None
+    )
+    selected_class = request.args.get('class') or None
+    selected_study_area = request.args.get('study_area') or None
+    report = get_analytics_report(
+        teacher=current_user if current_user.is_teacher() else None,
+        class_name=selected_class,
+        subject=selected_subject,
+        study_area=selected_study_area,
+        academic_year=selected_year,
+        term=selected_term,
+        archived=archived,
+    )
     return render_template(
         'analytics.html',
-        performance_summary=get_class_performance_summary(
-            class_name=class_name, subject=subject, teacher_id=tid, study_area=study_area),
-        grade_distribution=get_grade_distribution(
-            subject=subject, class_name=class_name, teacher_id=tid, study_area=study_area),
-        selected_subject=subject,
-        selected_class=class_name,
-        selected_study_area=study_area,
+        report=report,
+        selected_subject=selected_subject,
+        selected_class=selected_class,
+        selected_study_area=selected_study_area,
+        selected_year=selected_year,
+        selected_term=selected_term,
+        archived=archived,
     )
 
 
