@@ -26,11 +26,16 @@ Needing Attention" panel — keep that name if you rename anything here.
 """
 from __future__ import annotations
 from datetime import datetime, timezone
+from io import BytesIO
 import re
 
-from flask import Blueprint, render_template, abort, current_app
+from flask import Blueprint, render_template, abort, current_app, request, send_file
 from flask_login import login_required, current_user
+from openpyxl import Workbook
+from openpyxl.styles import Font
 from sqlalchemy import func
+from sqlalchemy.orm import joinedload
+from db import db
 
 archive_bp = Blueprint('archive', __name__, url_prefix='/admin/archive')
 
@@ -118,6 +123,145 @@ def _archive_years():
             grouped.items(), key=lambda item: _academic_year_sort_key(item[0])
         )
     ]
+
+
+def _archived_result_periods():
+    from models import Assessment
+
+    academic_year = func.coalesce(Assessment.academic_year, '')
+    term = func.coalesce(Assessment.term, '')
+    rows = (db.session.query(
+                academic_year,
+                term,
+                func.count(Assessment.id),
+                func.count(Assessment.student_id.distinct()),
+            )
+            .filter(Assessment.archived.is_(True))
+            .group_by(academic_year, term)
+            .all())
+    periods = [
+        {
+            'academic_year': academic_year or '',
+            'academic_year_label': academic_year or 'Unspecified Academic Year',
+            'term': term or '',
+            'term_label': _term_label(term),
+            'assessment_count': assessment_count,
+            'student_count': student_count,
+        }
+        for academic_year, term, assessment_count, student_count in rows
+    ]
+    return sorted(
+        periods,
+        key=lambda period: (
+            _academic_year_sort_key(period['academic_year']),
+            _term_sort_key(period['term']),
+        ),
+    )
+
+
+@archive_bp.route('/results')
+@login_required
+def archived_results_dashboard():
+    if not current_user.is_admin():
+        abort(403)
+    from models import Assessment
+
+    periods = _archived_result_periods()
+    student_count = (db.session.query(func.count(Assessment.student_id.distinct()))
+                     .filter(Assessment.archived.is_(True))
+                     .scalar() or 0)
+    return render_template(
+        'archive_results.html',
+        periods=periods,
+        assessment_count=sum(period['assessment_count'] for period in periods),
+        student_count=student_count,
+        now=utcnow(),
+    )
+
+
+@archive_bp.route('/results.xlsx')
+@login_required
+def download_archived_results():
+    if not current_user.is_admin():
+        abort(403)
+
+    if 'academic_year' not in request.args or 'term' not in request.args:
+        abort(400)
+
+    from models import Assessment
+
+    academic_year = request.args.get('academic_year', '')
+    term = request.args.get('term', '')
+    assessments = (
+        Assessment.query
+        .options(joinedload(Assessment.student))
+        .filter(
+            Assessment.archived.is_(True),
+            func.coalesce(Assessment.academic_year, '') == academic_year,
+            func.coalesce(Assessment.term, '') == term,
+        )
+        .join(Assessment.student)
+        .order_by(
+            Assessment.class_name,
+            Assessment.subject,
+            Assessment.category,
+            Assessment.student_id,
+        )
+        .all()
+    )
+    if not assessments:
+        abort(404)
+
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = 'Archived Results'
+    worksheet.append([
+        'Student Number', 'Student Name', 'Class', 'Academic Year',
+        'Semester', 'Subject', 'Assessment', 'Score', 'Maximum Score',
+        'Percentage', 'Grade', 'Grade Point', 'Date Recorded',
+    ])
+    for cell in worksheet[1]:
+        cell.font = Font(bold=True)
+
+    category_labels = current_app.config.get('CATEGORY_LABELS', {})
+    for assessment in assessments:
+        student = assessment.student
+        worksheet.append([
+            student.student_number,
+            student.full_name(),
+            assessment.class_name or '',
+            assessment.academic_year or '',
+            _term_label(assessment.term),
+            assessment.subject,
+            category_labels.get(assessment.category, assessment.category),
+            assessment.score,
+            assessment.max_score,
+            assessment.get_percentage(),
+            assessment.get_grade_letter(),
+            assessment.get_grade_point(),
+            assessment.date_recorded.strftime('%Y-%m-%d') if assessment.date_recorded else '',
+        ])
+        for cell in worksheet[worksheet.max_row]:
+            if isinstance(cell.value, str):
+                cell.data_type = 's'
+
+    worksheet.freeze_panes = 'A2'
+    worksheet.auto_filter.ref = worksheet.dimensions
+    for column in worksheet.columns:
+        width = min(max(max(len(str(cell.value or '')) for cell in column) + 2, 12), 32)
+        worksheet.column_dimensions[column[0].column_letter].width = width
+
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    year_slug = re.sub(r'[^A-Za-z0-9_-]+', '_', academic_year).strip('_') or 'unspecified'
+    term_slug = re.sub(r'[^A-Za-z0-9_-]+', '_', term).strip('_') or 'unspecified'
+    return send_file(
+        output,
+        as_attachment=True,
+        download_name=f'archived_results_{year_slug}_{term_slug}.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
 
 
 def _calc_final_transcript(student_id: int, academic_year=None, term=None):

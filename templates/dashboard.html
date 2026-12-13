@@ -267,6 +267,10 @@
                             <span class="qa-ico"><i class="bi {{ 'bi-unlock-fill' if released else 'bi-lock-fill' }}"></i></span>
                             <span class="qa-label">Release Results</span>
                         </a>
+                        <a href="{{ url_for('archive.archived_results_dashboard') }}" class="qa-tile qa-green">
+                            <span class="qa-ico"><i class="bi bi-file-earmark-excel-fill"></i></span>
+                            <span class="qa-label">Past Results Excel</span>
+                        </a>
                         <a href="{{ url_for('analytics_dashboard') }}" class="qa-tile qa-violet">
                             <span class="qa-ico"><i class="bi bi-bar-chart-line-fill"></i></span>
                             <span class="qa-label">Analytics</span>

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Archived Results{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Archived Results</li>
+    </ol>
+  </nav>
+
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+    <div>
+      <h2 class="mb-1"><i class="bi bi-archive"></i> Archived Results</h2>
+      <p class="text-muted">Browse preserved results by academic year and semester, then download a spreadsheet.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{{ url_for('assessments_archived') }}">
+      <i class="bi bi-folder2-open"></i> Manage Archive
+    </a>
+  </div>
+
+  <div class="row g-3 my-2">
+    <div class="col-sm-6 col-lg-3">
+      <div class="card h-100"><div class="card-body">
+        <div class="text-muted small">Archived assessments</div>
+        <div class="fs-4 fw-bold">{{ assessment_count }}</div>
+      </div></div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+      <div class="card h-100"><div class="card-body">
+        <div class="text-muted small">Students represented</div>
+        <div class="fs-4 fw-bold">{{ student_count }}</div>
+      </div></div>
+    </div>
+  </div>
+
+  {% if periods %}
+  <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3 mt-1">
+    {% for period in periods %}
+    <div class="col">
+      <div class="card h-100 shadow-sm">
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <i class="bi bi-calendar3 fs-4 text-primary"></i>
+            <div>
+              <h5 class="card-title mb-0">{{ period.academic_year_label }}</h5>
+              <div class="text-muted">{{ period.term_label }}</div>
+            </div>
+          </div>
+          <p class="card-text text-muted">
+            {{ period.assessment_count }} assessment{{ 's' if period.assessment_count != 1 else '' }}
+            · {{ period.student_count }} student{{ 's' if period.student_count != 1 else '' }}
+          </p>
+          <a class="btn btn-success mt-auto"
+             href="{{ url_for('archive.download_archived_results', academic_year=period.academic_year, term=period.term) }}">
+            <i class="bi bi-file-earmark-excel"></i> Download Excel
+          </a>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="alert alert-info mt-4">There are no archived assessment results to display yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

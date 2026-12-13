@@ -1,7 +1,9 @@
+from io import BytesIO
 import os
 import sys
 
 import pytest
+from openpyxl import load_workbook
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -84,3 +86,72 @@ def test_archive_is_nested_by_academic_year_semester_and_class(client):
     assert b'Graduated 2027' in semester_response.data
     assert class_response.status_code == 200
     assert student.student_number.encode() in class_response.data
+
+
+def test_archived_results_dashboard_and_excel_include_non_graduated_students(client):
+    test_client, _ = client
+    with app.app_context():
+        student = Student(
+            first_name='Kofi',
+            last_name='Boateng',
+            student_number='STU002',
+            class_name='Form 2',
+            study_area='science_a',
+        )
+        db.session.add(student)
+        db.session.commit()
+        db.session.add(Assessment(
+            student_id=student.id,
+            category='end_term',
+            subject='Mathematics',
+            class_name='Form 2',
+            score=76,
+            max_score=100,
+            term='term3',
+            academic_year='2025-2026',
+            archived=True,
+        ))
+        db.session.commit()
+
+    home = test_client.get('/')
+    dashboard = test_client.get('/admin/archive/results')
+    download = test_client.get(
+        '/admin/archive/results.xlsx?academic_year=2025-2026&term=term3'
+    )
+
+    assert home.status_code == 200
+    assert b'Past Results Excel' in home.data
+    assert dashboard.status_code == 200
+    assert b'2025-2026' in dashboard.data
+    assert b'Semester 3' in dashboard.data
+    assert b'Download Excel' in dashboard.data
+    assert download.status_code == 200
+    assert 'archived_results_2025-2026_term3.xlsx' in download.headers['Content-Disposition']
+
+    workbook = load_workbook(BytesIO(download.data), read_only=True, data_only=True)
+    worksheet = workbook['Archived Results']
+    rows = list(worksheet.values)
+    assert rows[0][0:8] == (
+        'Student Number', 'Student Name', 'Class', 'Academic Year',
+        'Semester', 'Subject', 'Assessment', 'Score',
+    )
+    assert any(row[0] == 'STU002' and row[7] == 76 for row in rows[1:])
+    workbook.close()
+
+
+def test_archived_results_download_is_admin_only(client):
+    test_client, _ = client
+    with app.app_context():
+        teacher = User(username='archive_teacher', password_hash='x', role='teacher')
+        db.session.add(teacher)
+        db.session.commit()
+        teacher_id = teacher.id
+
+    with test_client.session_transaction() as session:
+        session['_user_id'] = str(teacher_id)
+        session['_fresh'] = True
+
+    assert test_client.get('/admin/archive/results').status_code == 403
+    assert test_client.get(
+        '/admin/archive/results.xlsx?academic_year=2026-2027&term=term1'
+    ).status_code == 403
