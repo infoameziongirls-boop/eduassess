@@ -139,7 +139,7 @@ def test_edit_user_rejects_duplicate_username():
         assert refreshed.username == 'teacher1'
 
 
-def test_prefilled_roster_workbook_unlocks_score_and_comments_cells(tmp_path):
+def test_prefilled_roster_workbook_is_unprotected_and_scores_are_highlighted(tmp_path):
     from template_updater import create_prefilled_roster_template
     from models import Student
 
@@ -172,10 +172,10 @@ def test_prefilled_roster_workbook_unlocks_score_and_comments_cells(tmp_path):
 
         wb = load_workbook(output_path)
         ws = wb['Roster']
-        assert ws['E2'].protection.locked is False
-        assert ws['J2'].protection.locked is False
+        assert ws.protection.sheet is False
+        assert ws.protection.password is None
         assert ws['A3'].value is not None
-        assert 'Editable' in str(ws['A3'].value)
+        assert 'all cells are editable' in str(ws['A3'].value).lower()
         assert ws['A12'].value is None
         assert ws['E2'].fill.fgColor.rgb != ws['A2'].fill.fgColor.rgb
         assert ws['J2'].fill.fgColor.rgb != ws['A2'].fill.fgColor.rgb
@@ -218,5 +218,5 @@ def test_prefilled_roster_workbook_places_note_after_all_students(tmp_path):
         wb = load_workbook(output_path)
         ws = wb['Roster']
         assert ws['A13'].value is not None
-        assert 'Editable' in str(ws['A13'].value)
+        assert 'editable' in str(ws['A13'].value).lower()
         assert ws['A12'].value != ws['A13'].value

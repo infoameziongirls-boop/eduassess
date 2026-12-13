@@ -200,9 +200,12 @@ def test_class_scoresheet_importer_accepts_app_category_labels(tmp_path):
 
     workbook = load_workbook(str(path))
     worksheet = workbook.active
+    assert worksheet.protection.sheet is False
+    assert worksheet.protection.password is None
     worksheet.cell(row=5, column=5, value=32)
     worksheet.cell(row=5, column=6, value=24)
     workbook.save(str(path))
+    workbook.close()
 
     imported = ClassScoreSheetImporter(str(path)).import_scoresheet()
     assert len(imported) == 1

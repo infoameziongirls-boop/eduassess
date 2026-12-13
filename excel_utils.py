@@ -5,7 +5,7 @@ import os
 import tempfile
 import shutil
 from openpyxl import load_workbook, Workbook
-from openpyxl.styles import Font, PatternFill, Protection
+from openpyxl.styles import Font, PatternFill
 from datetime import datetime
 
 
@@ -527,13 +527,9 @@ def create_class_scoresheet_template(output_path, students=None, subject_label=N
     name/study_area), the roster is pre-filled so the teacher only has to
     type in scores — nothing else.
 
-    Identity protection: when a roster is supplied, each student's database
-    ID is written into a hidden column, and the sheet is protected so that
-    only the score columns can be edited. Import always resolves identity
-    from that hidden ID column, never from the (locked, but still
-    tamper-resistant-in-depth) Student Number / Name / Reference Number
-    cells — so teachers cannot add students, rename them, or repoint a row
-    at a different student by editing those cells.
+    When a roster is supplied, each student's database ID is written into a
+    hidden column for import matching. The sheet is left unprotected so users
+    can edit any cells they need.
 
     category_labels: optional dict of {category_key: column_header}. Falls
     back to the standard 9 categories if not supplied.
@@ -544,10 +540,6 @@ def create_class_scoresheet_template(output_path, students=None, subject_label=N
 
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
     header_font = Font(bold=True, color="FFFFFF", size=11)
-    locked = Protection(locked=True)
-    unlocked = Protection(locked=False)
-    ws.protection.sheet = True
-    ws.protection.password = 'eduassess'
 
     if subject_label or class_label:
         ws['A1'] = "SUBJECT:"
@@ -599,9 +591,6 @@ def create_class_scoresheet_template(output_path, students=None, subject_label=N
             return obj.full_name()
         return ''
 
-    NAME_NUMBER_COLS = (1, 2, 3, 4)  # Student Number, Name, Reference Number, Study Area
-    CATEGORY_COLS = range(5, 5 + len(categories))
-
     row_num = header_row + 1
     if students:
         for student in students:
@@ -611,12 +600,6 @@ def create_class_scoresheet_template(output_path, students=None, subject_label=N
             ws.cell(row=row_num, column=3, value=_get(student, 'reference_number'))
             ws.cell(row=row_num, column=4, value=_get(student, 'study_area'))
             ws.cell(row=row_num, column=ID_COL, value=student_id)
-
-            for col in NAME_NUMBER_COLS:
-                ws.cell(row=row_num, column=col).protection = locked
-            ws.cell(row=row_num, column=ID_COL).protection = locked
-            for col in CATEGORY_COLS:
-                ws.cell(row=row_num, column=col).protection = unlocked
             row_num += 1
     else:
         # Blank template with a couple of sample rows for reference.
@@ -628,11 +611,6 @@ def create_class_scoresheet_template(output_path, students=None, subject_label=N
             for col_idx, value in enumerate(sample, start=1):
                 ws.cell(row=row_num, column=col_idx, value=value)
             ws.cell(row=row_num, column=ID_COL, value='')
-            for col in NAME_NUMBER_COLS:
-                ws.cell(row=row_num, column=col).protection = locked
-            ws.cell(row=row_num, column=ID_COL).protection = locked
-            for col in CATEGORY_COLS:
-                ws.cell(row=row_num, column=col).protection = unlocked
             row_num += 1
 
     widths = [15, 25, 15, 20] + [10] * len(categories)
