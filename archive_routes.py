@@ -26,15 +26,14 @@ Needing Attention" panel — keep that name if you rename anything here.
 """
 from __future__ import annotations
 from datetime import datetime, timezone
+import os
 import re
 import tempfile
 
-from flask import Blueprint, render_template, abort, current_app, request, send_file
+from flask import Blueprint, Response, render_template, abort, current_app, request
 from flask_login import login_required, current_user
-from openpyxl import Workbook
-from openpyxl.styles import Font
-from openpyxl.cell import WriteOnlyCell
 from sqlalchemy import func, or_
+from sqlalchemy.orm import joinedload
 from db import db
 
 archive_bp = Blueprint('archive', __name__, url_prefix='/admin/archive')
@@ -188,28 +187,15 @@ def download_archived_results():
     if 'academic_year' not in request.args or 'term' not in request.args:
         abort(400)
 
+    from app import _get_assessment_template_path
     from models import Assessment
-    from models import Student
-    from template_updater import _grade
+    from template_updater import AssessmentTemplateUpdater
 
     academic_year = request.args.get('academic_year', '')
     term = request.args.get('term', '')
-    query = (db.session.query(
-                Student.student_number,
-                Student.first_name,
-                Student.middle_name,
-                Student.last_name,
-                Assessment.class_name,
-                Assessment.academic_year,
-                Assessment.term,
-                Assessment.subject,
-                Assessment.category,
-                Assessment.score,
-                Assessment.max_score,
-                Assessment.date_recorded,
-            )
-            .join(Student, Student.id == Assessment.student_id)
-            .filter(Assessment.archived.is_(True)))
+    query = Assessment.query.options(joinedload(Assessment.student)).filter(
+        Assessment.archived.is_(True)
+    )
     if academic_year:
         query = query.filter(Assessment.academic_year == academic_year)
     else:
@@ -225,69 +211,45 @@ def download_archived_results():
             Assessment.term == '',
         ))
 
-    workbook = Workbook(write_only=True)
-    worksheet = workbook.create_sheet('Archived Results')
-    header = [
-        'Student Number', 'Student Name', 'Class', 'Academic Year',
-        'Semester', 'Subject', 'Assessment', 'Score', 'Maximum Score',
-        'Percentage', 'Grade', 'Grade Point', 'Date Recorded',
-    ]
-    header_cells = [WriteOnlyCell(worksheet, value=value) for value in header]
-    for cell in header_cells:
-        cell.font = Font(bold=True)
-    worksheet.append(header_cells)
-    worksheet.freeze_panes = 'A2'
-    for column, width in {
-        'A': 18, 'B': 28, 'C': 16, 'D': 18, 'E': 16, 'F': 24, 'G': 28,
-        'H': 14, 'I': 16, 'J': 14, 'K': 12, 'L': 14, 'M': 18,
-    }.items():
-        worksheet.column_dimensions[column].width = width
-
-    category_labels = current_app.config.get('CATEGORY_LABELS', {})
-    row_count = 0
-    for row in query.execution_options(stream_results=True).yield_per(500):
-        (student_number, first_name, middle_name, last_name, class_name,
-         row_year, row_term, subject, category, score, max_score, date_recorded) = row
-        percentage = round((score / max_score) * 100, 2) if max_score > 0 else 0.0
-        grade = _grade(percentage)
-        values = [
-            student_number,
-            ' '.join(part for part in (first_name, middle_name, last_name) if part),
-            class_name or '',
-            row_year or '',
-            _term_label(row_term),
-            subject,
-            category_labels.get(category, category),
-            score,
-            max_score,
-            percentage,
-            grade['grade'],
-            grade['gpa'],
-            date_recorded.strftime('%Y-%m-%d') if date_recorded else '',
-        ]
-        cells = [WriteOnlyCell(worksheet, value=value) for value in values]
-        for cell in cells:
-            if isinstance(cell.value, str):
-                cell.data_type = 's'
-        worksheet.append(cells)
-        row_count += 1
-
-    if not row_count:
-        workbook.close()
+    if not query.first():
         abort(404)
 
-    worksheet.auto_filter.ref = f'A1:M{row_count + 1}'
+    template_path = _get_assessment_template_path('student_template.xlsx')
+    if not os.path.isfile(template_path):
+        abort(503, description='The school Excel template is unavailable. Upload student_template.xlsx in Admin Settings.')
 
-    output = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode='w+b')
-    workbook.save(output)
-    output.seek(0)
+    output_dir = current_app.config['UPLOAD_FOLDER']
+    os.makedirs(output_dir, exist_ok=True)
+    output_temp = tempfile.TemporaryDirectory(prefix='archived_results_', dir=output_dir)
+    output_path = os.path.join(output_temp.name, 'results.xlsx')
     year_slug = re.sub(r'[^A-Za-z0-9_-]+', '_', academic_year).strip('_') or 'unspecified'
     term_slug = re.sub(r'[^A-Za-z0-9_-]+', '_', term).strip('_') or 'unspecified'
-    return send_file(
-        output,
-        as_attachment=True,
-        download_name=f'archived_results_{year_slug}_{term_slug}.xlsx',
+    term_year = f'{_term_label(term)} {academic_year}'.strip()
+    AssessmentTemplateUpdater(template_path).export_assessments_raw(
+        query.execution_options(stream_results=True).yield_per(500),
+        output_path,
+        term_year=term_year,
+    )
+    download_name = f'archived_results_{year_slug}_{term_slug}.xlsx'
+
+    def stream_workbook():
+        try:
+            with open(output_path, 'rb') as workbook_file:
+                while True:
+                    chunk = workbook_file.read(64 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+        finally:
+            output_temp.cleanup()
+
+    return Response(
+        stream_workbook(),
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={
+            'Content-Disposition': f'attachment; filename="{download_name}"',
+            'Content-Length': str(os.path.getsize(output_path)),
+        },
     )
 
 

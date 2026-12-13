@@ -66,6 +66,7 @@ import shutil
 import tempfile
 import zipfile
 import copy
+from collections.abc import Iterable
 from lxml import etree
 
 from openpyxl import load_workbook
@@ -1059,9 +1060,10 @@ class AssessmentTemplateUpdater:
 
     # ── raw assessments export ───────────────────────────────────────────────
 
-    def export_assessments_raw(self, assessments: list, output_path: str,
-                               settings=None) -> str:
-        term_year = _build_term_year(settings)
+    def export_assessments_raw(self, assessments: Iterable, output_path: str,
+                               settings=None, term_year=None) -> str:
+        if term_year is None:
+            term_year = _build_term_year(settings)
 
         groups: dict       = {}
         order:  list       = []

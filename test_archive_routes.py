@@ -88,17 +88,39 @@ def test_archive_is_nested_by_academic_year_semester_and_class(client):
     assert student.student_number.encode() in class_response.data
 
 
-def test_archived_results_dashboard_and_excel_include_non_graduated_students(client):
+def test_archived_results_dashboard_and_excel_use_school_template(
+        client, tmp_path, monkeypatch):
     test_client, _ = client
+    template_dir = tmp_path / 'templates'
+    upload_dir = tmp_path / 'uploads'
+    monkeypatch.setitem(app.config, 'TEMPLATE_FOLDER', str(template_dir))
+    monkeypatch.setitem(
+        app.config,
+        'REPO_TEMPLATE_FOLDER',
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates_excel'),
+    )
+    monkeypatch.setitem(app.config, 'UPLOAD_FOLDER', str(upload_dir))
+
     with app.app_context():
         student = Student(
             first_name='Kofi',
             last_name='Boateng',
             student_number='STU002',
+            student_id_code='ADM002',
+            reference_number='REF002',
+            class_name='Form 2',
+            study_area='science_a',
+        )
+        classmate = Student(
+            first_name='Kojo',
+            last_name='Doe',
+            student_number='STU003',
+            student_id_code='ADM003',
             class_name='Form 2',
             study_area='science_a',
         )
         db.session.add(student)
+        db.session.add(classmate)
         db.session.commit()
         db.session.add(Assessment(
             student_id=student.id,
@@ -106,6 +128,28 @@ def test_archived_results_dashboard_and_excel_include_non_graduated_students(cli
             subject='Mathematics',
             class_name='Form 2',
             score=76,
+            max_score=100,
+            term='term3',
+            academic_year='2025-2026',
+            archived=True,
+        ))
+        db.session.add(Assessment(
+            student_id=classmate.id,
+            category='ica1',
+            subject='Mathematics',
+            class_name='Form 2',
+            score=35,
+            max_score=50,
+            term='term3',
+            academic_year='2025-2026',
+            archived=True,
+        ))
+        db.session.add(Assessment(
+            student_id=student.id,
+            category='end_term',
+            subject='Science',
+            class_name='Form 2',
+            score=85,
             max_score=100,
             term='term3',
             academic_year='2025-2026',
@@ -128,15 +172,23 @@ def test_archived_results_dashboard_and_excel_include_non_graduated_students(cli
     assert download.status_code == 200
     assert 'archived_results_2025-2026_term3.xlsx' in download.headers['Content-Disposition']
 
-    workbook = load_workbook(BytesIO(download.data), read_only=True, data_only=True)
-    worksheet = workbook['Archived Results']
-    rows = list(worksheet.values)
-    assert rows[0][0:8] == (
-        'Student Number', 'Student Name', 'Class', 'Academic Year',
-        'Semester', 'Subject', 'Assessment', 'Score',
-    )
-    assert any(row[0] == 'STU002' and row[7] == 76 for row in rows[1:])
+    workbook = load_workbook(BytesIO(download.data), data_only=False)
+    assert set(workbook.sheetnames) == {'Mathematics – Form 2', 'Science – Form 2'}
+    math_sheet = workbook['Mathematics – Form 2']
+    assert math_sheet['B2'].value == 'Mathematics'
+    assert math_sheet['B3'].value == 'Semester 3 2025-2026'
+    assert math_sheet['B4'].value == 'Form 2'
+    assert math_sheet['B10'].value == 'ADM002'
+    assert math_sheet['C10'].value == 'Boateng'
+    assert math_sheet['D10'].value == 'Kofi'
+    assert math_sheet['F10'].value == 'REF002'
+    assert math_sheet['V10'].value == 76
+    assert math_sheet['H11'].value == 35
+    assert str(math_sheet['X10'].value).startswith('=')
+    assert workbook['Science – Form 2']['V10'].value == 85
     workbook.close()
+    download.close()
+    assert not list(upload_dir.glob('archived_results_*'))
 
 
 def test_archived_results_download_is_admin_only(client):
