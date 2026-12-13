@@ -26,15 +26,15 @@ Needing Attention" panel — keep that name if you rename anything here.
 """
 from __future__ import annotations
 from datetime import datetime, timezone
-from io import BytesIO
 import re
+import tempfile
 
 from flask import Blueprint, render_template, abort, current_app, request, send_file
 from flask_login import login_required, current_user
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from sqlalchemy import func
-from sqlalchemy.orm import joinedload
+from openpyxl.cell import WriteOnlyCell
+from sqlalchemy import func, or_
 from db import db
 
 archive_bp = Blueprint('archive', __name__, url_prefix='/admin/archive')
@@ -189,69 +189,96 @@ def download_archived_results():
         abort(400)
 
     from models import Assessment
+    from models import Student
+    from template_updater import _grade
 
     academic_year = request.args.get('academic_year', '')
     term = request.args.get('term', '')
-    assessments = (
-        Assessment.query
-        .options(joinedload(Assessment.student))
-        .filter(
-            Assessment.archived.is_(True),
-            func.coalesce(Assessment.academic_year, '') == academic_year,
-            func.coalesce(Assessment.term, '') == term,
-        )
-        .join(Assessment.student)
-        .order_by(
-            Assessment.class_name,
-            Assessment.subject,
-            Assessment.category,
-            Assessment.student_id,
-        )
-        .all()
-    )
-    if not assessments:
-        abort(404)
+    query = (db.session.query(
+                Student.student_number,
+                Student.first_name,
+                Student.middle_name,
+                Student.last_name,
+                Assessment.class_name,
+                Assessment.academic_year,
+                Assessment.term,
+                Assessment.subject,
+                Assessment.category,
+                Assessment.score,
+                Assessment.max_score,
+                Assessment.date_recorded,
+            )
+            .join(Student, Student.id == Assessment.student_id)
+            .filter(Assessment.archived.is_(True)))
+    if academic_year:
+        query = query.filter(Assessment.academic_year == academic_year)
+    else:
+        query = query.filter(or_(
+            Assessment.academic_year.is_(None),
+            Assessment.academic_year == '',
+        ))
+    if term:
+        query = query.filter(Assessment.term == term)
+    else:
+        query = query.filter(or_(
+            Assessment.term.is_(None),
+            Assessment.term == '',
+        ))
 
-    workbook = Workbook()
-    worksheet = workbook.active
-    worksheet.title = 'Archived Results'
-    worksheet.append([
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet('Archived Results')
+    header = [
         'Student Number', 'Student Name', 'Class', 'Academic Year',
         'Semester', 'Subject', 'Assessment', 'Score', 'Maximum Score',
         'Percentage', 'Grade', 'Grade Point', 'Date Recorded',
-    ])
-    for cell in worksheet[1]:
+    ]
+    header_cells = [WriteOnlyCell(worksheet, value=value) for value in header]
+    for cell in header_cells:
         cell.font = Font(bold=True)
+    worksheet.append(header_cells)
+    worksheet.freeze_panes = 'A2'
+    for column, width in {
+        'A': 18, 'B': 28, 'C': 16, 'D': 18, 'E': 16, 'F': 24, 'G': 28,
+        'H': 14, 'I': 16, 'J': 14, 'K': 12, 'L': 14, 'M': 18,
+    }.items():
+        worksheet.column_dimensions[column].width = width
 
     category_labels = current_app.config.get('CATEGORY_LABELS', {})
-    for assessment in assessments:
-        student = assessment.student
-        worksheet.append([
-            student.student_number,
-            student.full_name(),
-            assessment.class_name or '',
-            assessment.academic_year or '',
-            _term_label(assessment.term),
-            assessment.subject,
-            category_labels.get(assessment.category, assessment.category),
-            assessment.score,
-            assessment.max_score,
-            assessment.get_percentage(),
-            assessment.get_grade_letter(),
-            assessment.get_grade_point(),
-            assessment.date_recorded.strftime('%Y-%m-%d') if assessment.date_recorded else '',
-        ])
-        for cell in worksheet[worksheet.max_row]:
+    row_count = 0
+    for row in query.execution_options(stream_results=True).yield_per(500):
+        (student_number, first_name, middle_name, last_name, class_name,
+         row_year, row_term, subject, category, score, max_score, date_recorded) = row
+        percentage = round((score / max_score) * 100, 2) if max_score > 0 else 0.0
+        grade = _grade(percentage)
+        values = [
+            student_number,
+            ' '.join(part for part in (first_name, middle_name, last_name) if part),
+            class_name or '',
+            row_year or '',
+            _term_label(row_term),
+            subject,
+            category_labels.get(category, category),
+            score,
+            max_score,
+            percentage,
+            grade['grade'],
+            grade['gpa'],
+            date_recorded.strftime('%Y-%m-%d') if date_recorded else '',
+        ]
+        cells = [WriteOnlyCell(worksheet, value=value) for value in values]
+        for cell in cells:
             if isinstance(cell.value, str):
                 cell.data_type = 's'
+        worksheet.append(cells)
+        row_count += 1
 
-    worksheet.freeze_panes = 'A2'
-    worksheet.auto_filter.ref = worksheet.dimensions
-    for column in worksheet.columns:
-        width = min(max(max(len(str(cell.value or '')) for cell in column) + 2, 12), 32)
-        worksheet.column_dimensions[column[0].column_letter].width = width
+    if not row_count:
+        workbook.close()
+        abort(404)
 
-    output = BytesIO()
+    worksheet.auto_filter.ref = f'A1:M{row_count + 1}'
+
+    output = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode='w+b')
     workbook.save(output)
     output.seek(0)
     year_slug = re.sub(r'[^A-Za-z0-9_-]+', '_', academic_year).strip('_') or 'unspecified'
