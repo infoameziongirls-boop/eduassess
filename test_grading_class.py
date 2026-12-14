@@ -56,6 +56,7 @@ def test_grading_class_derived_from_overall_final_pct(client, monkeypatch):
     with client.session_transaction() as sess:
         sess['_user_id'] = str(user.id)
         sess['_fresh'] = True
+        sess['student_auth_version'] = user.auth_version
 
     res = client.get('/student/dashboard')
     assert res.status_code == 200

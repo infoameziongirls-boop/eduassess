@@ -1,11 +1,14 @@
+from io import BytesIO
 import os
+import shutil
 import sys
 
 import pytest
+from openpyxl import load_workbook
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from analytics import get_analytics_report
+from analytics import load_results, scope_for, summarize, teacher_lookup
 from app import app, db
 from models import Assessment, Setting, Student, SystemConfig, User
 
@@ -58,6 +61,7 @@ def analytics_client():
         add_result(students[0], 'English Language', 100)
         add_result(students[2], 'Mathematics', 100)
         add_result(students[0], 'Mathematics', 0, year='2024-2025', archived=True)
+        add_result(students[2], 'English Language', 85, year='2024-2025', archived=True)
         db.session.commit()
 
         client = app.test_client()
@@ -79,41 +83,46 @@ def test_admin_analytics_filters_by_class_subject_year_and_semester(analytics_cl
     _login(client, admin)
 
     response = client.get(
-        '/analytics?class=Form+1&subject=Mathematics&year=2025-2026&term=term1'
+        '/analytics?class=Form+1&subject=Mathematics&year=2025-2026&term=term1',
+        follow_redirects=True,
     )
 
     assert response.status_code == 200
-    assert b'Students enrolled in class' in response.data
-    assert b'Print / Save PDF' in response.data
+    assert b'Results Analytics' in response.data
     assert b'Form 1' in response.data
     assert b'Mathematics' in response.data
     assert b'<td class="fw-semibold">English Language</td>' not in response.data
-    assert b'Archived results' in response.data
-    assert b'2' in response.data
+    assert b'Class and subject analysis' in response.data
 
 
 def test_report_counts_grades_and_averages_per_student(analytics_client):
+    _client, admin, _teacher = analytics_client
     with app.app_context():
-        report = get_analytics_report(
+        results = load_results(
+            scope=scope_for(admin),
+            source='current',
+            term='term1',
+            year='2025-2026',
             class_name='Form 1',
             subject='Mathematics',
-            academic_year='2025-2026',
-            term='term1',
         )
+        report = summarize(results.rows, results.registered, teacher_lookup())
 
-    assert report['total_students'] == 3
-    assert report['assessment_count'] == 14
-    assert report['grade_distribution']['A1'] == 1
-    assert report['grade_distribution']['F9'] == 1
-    assert report['class_average'] == 50
-    assert report['performance_summary'][0]['avg_percentage'] == 50
+    assert results.record_count == 28
+    assert report[0]['analysed'] == 2
+    assert report[0]['grades']['A1'] == 1
+    assert report[0]['grades']['F9'] == 1
+    assert report[0]['average'] == 50
 
 
 def test_teacher_analytics_is_limited_to_assigned_subject_and_class(analytics_client):
     client, _admin, teacher = analytics_client
     _login(client, teacher)
 
-    response = client.get('/analytics?subject=English+Language&class=Form+1')
+    response = client.get(
+        '/analytics?subject=English+Language&class=Form+1',
+        follow_redirects=True,
+    )
 
     assert response.status_code == 200
     assert b'English Language' not in response.data
@@ -126,12 +135,25 @@ def test_archived_analytics_uses_only_archived_period_records(analytics_client):
     client, admin, _teacher = analytics_client
     _login(client, admin)
 
-    response = client.get('/analytics?archived=1&year=2024-2025&term=term1&subject=Mathematics')
+    response = client.get(
+        '/analytics?archived=1&year=2024-2025&term=term1&subject=Mathematics',
+        follow_redirects=True,
+    )
 
     assert response.status_code == 200
-    assert b'Viewing archived assessment records' in response.data
-    assert b'2024-2025' in response.data
-    assert b'2025-2026' not in response.data
+    assert b'Past semester.' in response.data
+    assert b'2024/2025' in response.data
+    with app.app_context():
+        archived = load_results(
+            scope=scope_for(admin),
+            source='archive',
+            term='term1',
+            year='2024-2025',
+            subject='Mathematics',
+        )
+    assert archived.record_count > 0
+    assert archived.archived_records == archived.record_count
+    assert {row['year'] for row in archived.rows} == {'2024-2025'}
 
 
 def test_non_staff_cannot_view_analytics(analytics_client):
@@ -142,4 +164,84 @@ def test_non_staff_cannot_view_analytics(analytics_client):
         db.session.commit()
         _login(client, parent_user)
 
-    assert client.get('/analytics').status_code == 403
+    assert client.get('/analytics', follow_redirects=True).status_code == 403
+
+
+def test_admin_dashboard_has_results_archive_quick_action(analytics_client):
+    client, admin, _teacher = analytics_client
+    _login(client, admin)
+
+    response = client.get('/')
+
+    assert response.status_code == 200
+    assert b'href="/analytics/downloads"' in response.data
+    assert b'Results Archive &amp; Downloads' in response.data
+
+
+def test_results_downloads_include_archived_periods_and_school_template(analytics_client, tmp_path, monkeypatch):
+    client, admin, _teacher = analytics_client
+    _login(client, admin)
+
+    repo_templates = tmp_path / 'repo_templates'
+    runtime_templates = tmp_path / 'runtime_templates'
+    repo_templates.mkdir()
+    runtime_templates.mkdir()
+    source_template = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), 'templates_excel', 'student_template.xlsx'
+    )
+    shutil.copy2(source_template, repo_templates / 'student_template.xlsx')
+    runtime_template = runtime_templates / 'student_template.xlsx'
+    shutil.copy2(source_template, runtime_template)
+    uploaded_workbook = load_workbook(runtime_template)
+    uploaded_workbook.active['B1'] = 'Uploaded template marker'
+    uploaded_workbook.save(runtime_template)
+    monkeypatch.setitem(app.config, 'REPO_TEMPLATE_FOLDER', str(repo_templates))
+    monkeypatch.setitem(app.config, 'TEMPLATE_FOLDER', str(runtime_templates))
+
+    page = client.get('/analytics/downloads')
+    template_response = client.get(
+        '/analytics/download?format=xlsx&year=2024-2025&term=term1&source=archive'
+    )
+    analysis_response = client.get(
+        '/analytics/download?format=xlsx&layout=analysis&year=2024-2025&term=term1&source=archive'
+    )
+
+    assert page.status_code == 200
+    assert b'2024/2025' in page.data
+    assert template_response.status_code == 200
+    assert 'attachment' in template_response.headers.get('Content-Disposition', '')
+
+    template_workbook = load_workbook(BytesIO(template_response.data), read_only=True, data_only=False)
+    assert any('Mathematics' in sheet_name for sheet_name in template_workbook.sheetnames), \
+        template_workbook.sheetnames
+    template_sheet = next(
+        template_workbook[sheet_name]
+        for sheet_name in template_workbook.sheetnames
+        if 'Mathematics' in sheet_name
+    )
+    assert template_sheet['B1'].value == 'Uploaded template marker'
+    assert template_sheet['B2'].value == 'Mathematics'
+    assert template_sheet['B3'].value == 'Semester 1 2024-2025'
+    assert template_sheet['B4'].value == 'Form 1'
+    assert template_sheet['C10'].value == 'One'
+    assert template_sheet['D10'].value == 'Ama'
+    assert template_sheet['H10'].value == 0
+    assert template_sheet['J10'].data_type == 'f'
+    english_sheet = next(
+        template_workbook[sheet_name]
+        for sheet_name in template_workbook.sheetnames
+        if 'English Language' in sheet_name
+    )
+    assert english_sheet['B2'].value == 'English Language'
+    assert english_sheet['B4'].value == 'Form 2'
+    assert english_sheet['C10'].value == 'Three'
+    assert english_sheet['D10'].value == 'Abena'
+    assert english_sheet['H10'].value == 85
+    template_workbook.close()
+
+    analysis_workbook = load_workbook(BytesIO(analysis_response.data), read_only=True, data_only=True)
+    assert {'Summary', 'Analysis', 'Results'}.issubset(analysis_workbook.sheetnames)
+    results_sheet = analysis_workbook['Results']
+    rows = list(results_sheet.values)
+    assert any('Archived' in row for row in rows)
+    analysis_workbook.close()

@@ -27,6 +27,10 @@ def test_db_retry_retries_disconnect_once(monkeypatch):
         return 'ok'
 
     with app.app_context():
+        ext = app.extensions['sqlalchemy']
+        if None not in ext._app_engines[app]:
+            options = {'url': app.config['SQLALCHEMY_DATABASE_URI'], **ext._engine_options}
+            ext._app_engines[app][None] = ext._make_engine(None, options, app)
         monkeypatch.setattr(db.session, 'rollback', lambda: None)
         monkeypatch.setattr(db.session, 'remove', lambda: None)
         monkeypatch.setattr(db.engine, 'dispose', lambda: None)

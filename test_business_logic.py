@@ -6,7 +6,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from models import Student, Assessment, User, Quiz, Question, QuizAttempt, db
-from app import app, canonical_subject_key, build_student_aggregate_metrics
+from app import app, bcrypt, canonical_subject_key, build_student_aggregate_metrics
 import tempfile
 
 
@@ -56,7 +56,8 @@ class TestGradeCalculation:
         db.session.commit()
         return student
 
-    def create_assessment(self, student, category, score, max_score=100, subject="Mathematics", teacher_id=1):
+    def create_assessment(self, student, category, score, max_score=100, subject="Mathematics",
+                          teacher_id=1, term=None, academic_year=None, session=None):
         """Helper to create assessment records"""
         assessment = Assessment(
             student_id=student.id,
@@ -64,7 +65,10 @@ class TestGradeCalculation:
             score=score,
             max_score=max_score,
             subject=subject,
-            teacher_id=teacher_id
+            teacher_id=teacher_id,
+            term=term,
+            academic_year=academic_year,
+            session=session,
         )
         db.session.add(assessment)
         db.session.commit()
@@ -102,15 +106,14 @@ class TestGradeCalculation:
 
     def test_calculate_final_grade_mixed_scores(self, sample_student):
         """Test final grade calculation with mixed scores"""
-        # Class assessments: 8 categories × 50 = 400 raw points
-        # Class total points = min(500, 400) = 400
-        # Class percentage = 400/500 × 100 = 80%
-        # Class score = min(50, round(80/2)) = min(50, 40) = 40
+        # The template excludes ICP from the class total: ICA 100 + GP 100
+        # + practical 50 + mid-term 50 = 300/400.
+        # The class component rounds 37.5 up to 38.
 
         # Exam: 50 raw points
-        # Exam score = min(50, round(50/2)) = min(50, 25) = 25
+        # Exam score = 25
 
-        # Final grade = min(100, 40 + 25) = 65
+        # Final grade = 38 + 25 = 63
 
         class_categories = ['ica1', 'ica2', 'icp1', 'icp2', 'gp1', 'gp2', 'practical', 'mid_term']
         for category in class_categories:
@@ -119,29 +122,22 @@ class TestGradeCalculation:
         self.create_assessment(sample_student, 'end_term', 50)  # 50 for exam
 
         final_grade = sample_student.calculate_final_grade()
-        assert final_grade == 65.0
+        assert final_grade == 63.0
 
     def test_calculate_final_grade_class_assessment_cap(self, sample_student):
-        """Test that class assessments are capped at 500 points"""
-        # Create scores that would exceed 500 if summed
-        # 9 categories × 60 = 540 raw points, but capped at 500
+        """Test that the class component follows the template's 400-point cap."""
         class_categories = ['ica1', 'ica2', 'icp1', 'icp2', 'gp1', 'gp2', 'practical', 'mid_term']
         for category in class_categories:
-            self.create_assessment(sample_student, category, 60)  # 60 × 8 = 480
+            self.create_assessment(sample_student, category, 60)
 
-        # Add one more to exceed 500
-        self.create_assessment(sample_student, 'extra_cat', 30)  # Total would be 510, but only class cats count
+        # Non-template categories are ignored by the grade calculation.
+        self.create_assessment(sample_student, 'extra_cat', 30)
 
-        # Class total points = 420 after capping six 50-point categories and keeping 60 for practical and mid_term
-        # Class percentage = 420/500 × 100 = 84%
-        # Class score = min(50, round(84/2)) = 42
-
-        # No exam score = 0
-
-        # Final grade = 42
+        # ICA and GP each cap at 100; ICP does not count: total = 320/400.
+        # The class component is 40, and there is no exam mark.
 
         final_grade = sample_student.calculate_final_grade()
-        assert final_grade == 42.0
+        assert final_grade == 40.0
 
     def test_calculate_final_grade_exam_score_cap(self, sample_student):
         """Test that exam score is capped at 100 points"""
@@ -159,10 +155,8 @@ class TestGradeCalculation:
         self.create_assessment(sample_student, 'end_term', 80, subject="Mathematics")
 
         final_grade = sample_student.calculate_final_grade(subject="Mathematics")
-        # Class: 80/500 × 100 = 16%, score = roundup(16/2, 0) = 8
-        # Exam: min(50, roundup(80/2, 0)) = 40
-        # Final: 48
-        assert final_grade == 48.0
+        # Class: 80/400 × 100 = 20%, half = 10; exam contributes 40.
+        assert final_grade == 50.0
 
     def test_calculate_final_grade_averages_subject_scores(self, sample_student):
         """Overall final grade should be the average of the subject-level final grades."""
@@ -311,24 +305,19 @@ class TestGradeCalculation:
         """Test final grade calculation with teacher filtering"""
         # Create assessments from different teachers
         self.create_assessment(sample_student, 'ica1', 80, teacher_id=1)
-        self.create_assessment(sample_student, 'ica1', 60, teacher_id=2)  # Should be ignored
+        self.create_assessment(sample_student, 'ica2', 60, teacher_id=2)  # Should be ignored
         self.create_assessment(sample_student, 'end_term', 80, teacher_id=1)
 
         final_grade = sample_student.calculate_final_grade(teacher_id=1)
-        # Class: 80/500 × 100 = 16%, score = roundup(16/2, 0) = 8
-        # Exam: min(50, roundup(80/2, 0)) = 40
-        # Final: 48
-        assert final_grade == 48.0
+        assert final_grade == 50.0
 
     def test_calculate_final_grade_rounding(self, sample_student):
         """Test that final grade is rounded to 2 decimal places"""
-        # Create scores that would result in fractional result
-        self.create_assessment(sample_student, 'ica1', 25)  # 25/500 × 100 = 5%, score = roundup(5/2, 0) = 3
-        self.create_assessment(sample_student, 'end_term', 33)  # roundup(33/2, 0) = 17
+        self.create_assessment(sample_student, 'ica1', 25)
+        self.create_assessment(sample_student, 'end_term', 33)
 
         final_grade = sample_student.calculate_final_grade()
-        # Final: 3 + 17 = 20.0 (should be rounded to 2 decimals)
-        assert final_grade == 20.0
+        assert final_grade == 21.0
         assert isinstance(final_grade, float)
 
     def test_canonical_subject_key_is_case_insensitive(self):
@@ -375,8 +364,8 @@ class TestGradeCalculation:
 
     def test_get_gpa_and_grade_b2(self, sample_student):
         """Test GPA and grade mapping for B2 (70-79%)"""
-        # Create enough raw scores to produce a 75 final grade
-        for category in ['ica1', 'ica2', 'icp1', 'icp2', 'gp1']:
+        # These template inputs produce a 75 final mark (B2).
+        for category in ['ica1', 'ica2', 'icp1', 'icp2', 'gp1', 'gp2']:
             self.create_assessment(sample_student, category, 50)
         self.create_assessment(sample_student, 'end_term', 100)
 
@@ -386,7 +375,7 @@ class TestGradeCalculation:
 
     def test_get_gpa_and_grade_b3(self, sample_student):
         """Test GPA and grade mapping for B3 (65-69%)"""
-        # Create enough raw scores to produce a 68 final grade
+        # These template inputs produce a 60 final mark (B3).
         for category in ['ica1', 'ica2', 'icp1', 'icp2', 'gp1', 'gp2']:
             self.create_assessment(sample_student, category, 50)
         self.create_assessment(sample_student, 'end_term', 70)
@@ -408,40 +397,37 @@ class TestGradeCalculation:
 
     def test_total_grade_points_accumulates_subject_grade_points(self, sample_student):
         """Test total grade points as the sum of individual subject grade points."""
-        # English Language: 72 final = B2 => grade point 2
+        # English Language and Mathematics: 69 final = B3 => grade point 3.
         for category in ['ica1', 'ica2', 'icp1', 'icp2', 'gp1']:
             self.create_assessment(sample_student, category, 50, subject="English Language")
         self.create_assessment(sample_student, 'end_term', 100, subject="English Language")
 
-        # Mathematics: 72 final = B2 => grade point 2
         for category in ['ica1', 'ica2', 'icp1', 'icp2', 'gp1']:
             self.create_assessment(sample_student, category, 50, subject="Mathematics")
         self.create_assessment(sample_student, 'end_term', 100, subject="Mathematics")
 
-        # Social Studies: 56 final = C4 => grade point 4
+        # Social Studies: 57 final = C4 => grade point 4.
         for category in ['ica1', 'ica2', 'icp1', 'icp2']:
             self.create_assessment(sample_student, category, 25, subject="Social Studies")
         self.create_assessment(sample_student, 'end_term', 100, subject="Social Studies")
 
         from app import calculate_total_grade_points
         total_points = calculate_total_grade_points(sample_student)
-        assert total_points == 8
+        assert total_points == 10
 
     def test_get_gpa_and_grade_c5(self, sample_student):
-        """Test GPA and grade mapping for C5 (55-59%)"""
-        # Create enough raw scores to produce a 58 final grade
-        for category in ['ica1', 'ica2', 'icp1']:
-            self.create_assessment(sample_student, category, 25)
-        self.create_assessment(sample_student, 'end_term', 100)
+        """Test GPA and grade mapping for C5 (50-54%)."""
+        self.create_assessment(sample_student, 'ica1', 50)
+        self.create_assessment(sample_student, 'ica2', 50)
+        self.create_assessment(sample_student, 'end_term', 80)
 
         result = sample_student.get_gpa_and_grade()
         assert result["gpa"] == 2.0
         assert result["grade"] == "C5"
 
     def test_get_gpa_and_grade_c6(self, sample_student):
-        """Test GPA and grade mapping for C6 (50-54%)"""
-        # Only exam score is enough for C6 when exam is full
-        self.create_assessment(sample_student, 'end_term', 100)
+        """Test GPA and grade mapping for C6 (45-49%)."""
+        self.create_assessment(sample_student, 'end_term', 90)
 
         result = sample_student.get_gpa_and_grade()
         assert result["gpa"] == 1.5
@@ -449,7 +435,7 @@ class TestGradeCalculation:
 
     def test_get_gpa_and_grade_d7(self, sample_student):
         """Test GPA and grade mapping for D7 (45-49%)"""
-        self.create_assessment(sample_student, 'end_term', 95)
+        self.create_assessment(sample_student, 'end_term', 80)
 
         result = sample_student.get_gpa_and_grade()
         assert result["gpa"] == 1.0
@@ -457,7 +443,7 @@ class TestGradeCalculation:
 
     def test_get_gpa_and_grade_e8(self, sample_student):
         """Test GPA and grade mapping for E8 (40-44%)"""
-        self.create_assessment(sample_student, 'end_term', 85)
+        self.create_assessment(sample_student, 'end_term', 70)
 
         result = sample_student.get_gpa_and_grade()
         assert result["gpa"] == 0.5
@@ -465,7 +451,7 @@ class TestGradeCalculation:
 
     def test_get_gpa_and_grade_f9(self, sample_student):
         """Test GPA and grade mapping for F9 (0-39%)"""
-        self.create_assessment(sample_student, 'end_term', 75)
+        self.create_assessment(sample_student, 'end_term', 65)
 
         result = sample_student.get_gpa_and_grade()
         assert result["gpa"] == 0.0
@@ -479,8 +465,10 @@ class TestGradeCalculation:
 
     def test_get_assessment_summary_basic(self, sample_student):
         """Test basic assessment summary functionality"""
-        self.create_assessment(sample_student, 'ica1', 85, 100)
-        self.create_assessment(sample_student, 'ica1', 90, 100)  # Two assessments in same category
+        self.create_assessment(sample_student, 'ica1', 85, 100, term='term1',
+                               academic_year='2025-2026')
+        self.create_assessment(sample_student, 'ica1', 90, 100, term='term2',
+                               academic_year='2025-2026')
 
         summary = sample_student.get_assessment_summary()
 
@@ -616,11 +604,20 @@ class TestStudentLoginAndQuizAttempt:
             student_number=' STU999 ',
             reference_number=' REF999 '
         )
+        db.session.add(User(
+            username='STU999',
+            password_hash=bcrypt.generate_password_hash('student-password-123').decode(),
+            role='student',
+            credentials_enabled=True,
+            must_change_password=False,
+        ))
+        db.session.commit()
 
         response = client.post(
             '/student/login',
             data={
-                'identifier': 'STU999'
+                'identifier': 'STU999',
+                'password': 'student-password-123',
             },
             follow_redirects=False
         )
@@ -640,13 +637,22 @@ class TestStudentLoginAndQuizAttempt:
             reference_number=' REF888 '
         )
         admin = self.create_admin_user()
+        db.session.add(User(
+            username=student.student_number,
+            password_hash=bcrypt.generate_password_hash('student-password-123').decode(),
+            role='student',
+            credentials_enabled=True,
+            must_change_password=False,
+        ))
+        db.session.commit()
         question = self.create_question(creator_id=admin.id, subject='math')
         quiz = self.create_quiz([question.id], created_by=admin.id, subject='math')
 
         login_response = client.post(
             '/student/login',
             data={
-                'identifier': 'STU888'
+                'identifier': 'STU888',
+                'password': 'student-password-123',
             },
             follow_redirects=False
         )

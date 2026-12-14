@@ -68,7 +68,7 @@ from flask import (Blueprint, abort, current_app, jsonify, render_template,
                    has_request_context, request)
 from flask_login import current_user
 from sqlalchemy import false, func, or_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from db import db
 from models import ActivityLog, Assessment, Setting, Student
@@ -745,6 +745,12 @@ def adjust():
                           ip_address=request.remote_addr)
         db.session.add(log)
         db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return _fail(
+            'Someone else has just recorded this mark. Reload the page to see it, then adjust it.',
+            409,
+        )
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception('Raw score adjustment failed for student %s', student_id)

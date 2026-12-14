@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Results Archive &amp; Downloads{% endblock %}
+{% block extra_css %}{% include "_analytics_css.html" %}{% endblock %}
+
+{% block content %}
+<div class="an">
+  <div class="an-top">
+    <div>
+      <h1 class="an-title">Results Archive &amp; Downloads</h1>
+      <p class="an-sub">Every semester that has results, including archived ones. Archiving never removes results from here.</p>
+    </div>
+    <div class="an-chips"><span class="an-chip scope">{{ scope.label }}</span>
+      <a class="an-btn quiet sm" href="{{ url_for('results_analytics.index') }}">Open analytics</a></div>
+  </div>
+
+  <section class="an-card">
+    <header><h2>Available results</h2><p>Download the full raw scores, final marks, grades and class analysis for any semester</p></header>
+    {% if opts.periods %}
+    <div class="an-scroll">
+      <table class="an-t">
+        <thead><tr><th class="l">Academic year</th><th class="l">Semester</th><th>Records</th><th>Students</th><th>From archive</th><th>Download</th></tr></thead>
+        <tbody>
+          {% for p in opts.periods %}
+          <tr>
+            <td class="l cls">{{ p.year_label }}</td>
+            <td class="l">{{ p.term_label }}
+              {% if p.year == cur_year and p.term == cur_term %}<span class="an-tag cur">Current</span>{% elif p.archived == p.records %}<span class="an-tag">Archived</span>{% elif p.archived %}<span class="an-tag">Partly archived</span>{% endif %}</td>
+            <td>{{ '{:,}'.format(p.records) }}</td><td>{{ '{:,}'.format(p.students) }}</td>
+            <td class="{{ 'zero' if not p.archived }}">{{ '{:,}'.format(p.archived) }}</td>
+            <td><a class="an-btn gold sm" title="Your school's own Excel template, filled in" href="{{ url_for('results_analytics.download', format='xlsx', layout='template', year=p.year, term=p.term, source='all', exam='any') }}"><i class="bi bi-file-earmark-excel"></i> School template</a>
+              <a class="an-btn quiet sm" title="Summary, class analysis, raw scores and broadsheets" href="{{ url_for('results_analytics.download', format='xlsx', layout='analysis', year=p.year, term=p.term, source='all', exam='any') }}">Analysis</a>
+              <a class="an-btn quiet sm" href="{{ url_for('results_analytics.download', format='csv', year=p.year, term=p.term, source='all', exam='any') }}">CSV</a>
+              <a class="an-btn quiet sm" href="{{ url_for('results_analytics.index', year=p.year, term=p.term, source='all') }}">Dashboard</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="an-empty"><strong>No results recorded yet</strong>Once marks are entered they appear here, and stay here after they are archived.</div>
+    {% endif %}
+  </section>
+
+  <section class="an-card">
+    <header><h2>Choose exactly what to download</h2><p>For example: 2025/2026, Semester 3, one class or one subject</p></header>
+    <form class="an-body an-filters" style="padding:0;" method="get" action="{{ url_for('results_analytics.download') }}">
+      <div><label class="l" for="d-year">Academic year</label>
+        <select id="d-year" name="year">{% for v, l in opts.years %}<option value="{{ v }}" {{ 'selected' if v == cur_year }}>{{ l }}</option>{% endfor %}</select></div>
+      <div><label class="l" for="d-term">Semester</label>
+        <select id="d-term" name="term"><option value="all">All semesters of the year</option>{% for v, l in opts.terms %}<option value="{{ v }}" {{ 'selected' if v == cur_term }}>{{ l }}</option>{% endfor %}</select></div>
+      <div><label class="l" for="d-class">Class</label>
+        <select id="d-class" name="class_name"><option value="">All classes</option>{% for v, l in opts.classes %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      {% if scope.is_admin %}
+      <div><label class="l" for="d-subject">Subject</label>
+        <select id="d-subject" name="subject"><option value="">All subjects</option>{% for v, l in opts.subjects %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <div><label class="l" for="d-source">Records</label>
+        <select id="d-source" name="source">{% for v, l in source_labels.items() %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      <div><label class="l" for="d-exam">Students included</label>
+        <select id="d-exam" name="exam"><option value="any">Everyone with any mark</option><option value="required">Only with an exam mark</option></select></div>
+      <div><label class="l" for="d-layout">Download as</label>
+        <select id="d-layout" name="layout"><option value="template">School Excel template</option><option value="analysis">Analysis workbook (summary, raw scores, broadsheets)</option></select></div>
+      <div><label class="l" for="d-format">File type</label>
+        <select id="d-format" name="format"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV (.csv)</option></select></div>
+      <div><button class="an-btn" type="submit"><i class="bi bi-download"></i> Download</button></div>
+    </form>
+    <div class="an-foot"><b>School Excel template:</b> your own student_template.xlsx, one sheet per subject and class, with the semester and year you chose in its header. Choosing "All semesters" gives a ZIP with one template workbook per semester.
+      <b>Analysis workbook:</b> a Summary page, the class analysis (A1 to F9 counts, averages), every student's raw scores and final marks, and a broadsheet for each class. CSV ignores the layout. Downloads are recorded in the activity log.</div>
+  </section>
+</div>
+{% endblock %}

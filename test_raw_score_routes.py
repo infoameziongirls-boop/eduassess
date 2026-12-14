@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 import raw_score_routes
@@ -309,6 +310,58 @@ def test_teacher_can_enter_first_mark_for_assigned_subject(monkeypatch):
                 'mathematics', 45, teacher.id,
             )
             assert log.user_id == teacher.id
+        finally:
+            session.close()
+            engine.dispose()
+
+
+def test_raw_score_adjust_returns_conflict_on_duplicate_slot_race(monkeypatch):
+    with app.app_context():
+        engine = create_engine('sqlite:///:memory:')
+        db.Model.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        try:
+            admin = User(username='raw-score-admin', password_hash='test', role='admin')
+            student = Student(student_number='RAW-RACE-1', first_name='Race', last_name='Student',
+                              class_name='Form 1')
+            session.add_all([admin, student])
+            session.flush()
+            session.add(Assessment(
+                student_id=student.id, category='ica2', subject='Mathematics',
+                class_name='Form 1', score=20, max_score=50, term='term1',
+                academic_year='2026',
+            ))
+            session.commit()
+
+            def raise_duplicate_slot():
+                raise IntegrityError('insert assessment', {}, Exception('uq_assessments_active_slot'))
+
+            monkeypatch.setattr(raw_score_routes, 'current_user', admin)
+            monkeypatch.setattr(raw_score_routes, 'db', SimpleNamespace(session=session))
+            monkeypatch.setattr(raw_score_routes, '_setting', lambda: None)
+            monkeypatch.setattr(Assessment, 'query', session.query(Assessment))
+            monkeypatch.setattr(Student, 'query', session.query(Student))
+            monkeypatch.setattr(session, 'commit', raise_duplicate_slot)
+
+            with app.test_request_context(
+                '/admin/raw-scores/adjust',
+                method='POST',
+                json={
+                    'student_id': student.id, 'subject': 'Mathematics', 'category': 'ica1',
+                    'term': 'term1', 'academic_year': '2026', 'score': 45,
+                    'reason': 'Verified marking correction',
+                },
+            ):
+                response, status = raw_score_routes.adjust()
+
+            assert status == 409
+            assert response.get_json() == {
+                'ok': False,
+                'error': 'Someone else has just recorded this mark. '
+                         'Reload the page to see it, then adjust it.',
+            }
+            assert session.query(Assessment).count() == 1
+            assert session.query(ActivityLog).count() == 0
         finally:
             session.close()
             engine.dispose()

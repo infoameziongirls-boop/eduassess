@@ -38,6 +38,7 @@ def test_import_excel_requires_teacher_or_admin():
         with client.session_transaction() as sess:
             sess['_user_id'] = str(student_id)
             sess['_fresh'] = True
+            sess['student_auth_version'] = 1
 
         response = client.get('/import/excel')
         assert response.status_code == 403

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ subject_label }} · {{ class_label }}{% endblock %}
+{% block extra_css %}{% include "_analytics_css.html" %}{% endblock %}
+
+{% block content %}
+<div class="an">
+  <div class="an-top">
+    <div>
+      <p class="an-sub" style="margin:0 0 4px;"><a href="{{ url_for('results_analytics.index', **back_args) }}">&larr; Back to the analysis</a></p>
+      <h1 class="an-title">{{ subject_label }} · {{ class_label }}</h1>
+      <p class="an-sub">{{ term_label }}, {{ year_label }}{% if school and school.school_name %} · {{ school.school_name }}{% endif %}</p>
+    </div>
+    <div class="an-chips">
+      <span class="an-chip scope">{{ scope.label }}</span>
+      <a class="an-btn gold sm" href="{{ url_for('results_analytics.download', format='xlsx', **dict(f, term=f.term)) }}"><i class="bi bi-file-earmark-excel"></i> School template</a>
+      <a class="an-btn quiet sm" href="{{ url_for('results_analytics.download', format='csv', **f) }}">CSV</a>
+    </div>
+  </div>
+
+  {% if stats %}
+  <dl class="an-card an-kpis">
+    <div><dt>In class</dt><dd>{{ stats.in_class }}</dd></div>
+    <div><dt>Counted</dt><dd>{{ stats.analysed }}</dd></div>
+    <div><dt>Class average</dt><dd>{{ stats.average|raw_fmt }}<small> / 100</small></dd></div>
+    <div><dt>Highest · Lowest</dt><dd>{{ stats.highest|raw_fmt }}<small> · </small>{{ stats.lowest|raw_fmt }}</dd></div>
+    <div><dt>Credit pass</dt><dd>{{ stats.credit_rate|raw_fmt }}<small>%</small></dd></div>
+  </dl>
+  {% endif %}
+
+  <section class="an-card">
+    {% if rows %}
+    <div class="an-scroll">
+      <table class="an-t">
+        <thead><tr><th>Pos.</th><th class="l">Student no.</th><th class="l">Name</th>
+          <th>Mid Sem</th><th>Practical</th><th>Individual Assessments</th><th>Group Project</th><th>Class score /400</th><th>Class 100%</th><th>Exam</th>
+          <th class="gold">Final mark</th><th class="gold">Grade</th></tr></thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td><b>{{ r.position }}</b></td><td class="l">{{ r.number }}</td>
+            <td class="l">{{ r.name }}{% if r.archived %}<span class="an-tag">Archive</span>{% endif %}</td>
+            <td>{{ r.raw.mid_term|raw_fmt if r.raw.mid_term is not none else '–' }}</td>
+            <td>{{ r.raw.practical|raw_fmt if r.raw.practical is not none else '–' }}</td>
+            <td>{{ r.ica_total|raw_fmt if r.ica_total is not none else '–' }}</td>
+            <td>{{ r.gp_total|raw_fmt if r.gp_total is not none else '–' }}</td>
+            <td>{{ r.class_total|raw_fmt }}</td><td>{{ r.class_pct|raw_fmt }}</td>
+            <td>{{ r.raw.end_term|raw_fmt if r.raw.end_term is not none else '–' }}</td>
+            <td class="avg">{{ r.final|raw_fmt }}</td><td><span class="an-grade {{ r.grade }}">{{ r.grade }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="an-empty"><strong>No students found</strong>There are no results for this class and subject in the selected semester.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

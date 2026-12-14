@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Results Analytics{% endblock %}
+{% block extra_css %}{% include "_analytics_css.html" %}{% endblock %}
+
+{% block content %}
+<div class="an">
+  <div class="an-top">
+    <div>
+      <h1 class="an-title">Results Analytics</h1>
+      <p class="an-sub">{% if school and school.school_name %}{{ school.school_name }} · {% endif %}{{ term_label }}, {{ year_label }}</p>
+    </div>
+    <div class="an-chips">
+      <span class="an-chip scope" title="What you are allowed to see">{{ scope.label }}</span>
+      <a class="an-btn gold sm" href="{{ url_for('results_analytics.downloads') }}"><i class="bi bi-download"></i> Download results</a>
+    </div>
+  </div>
+
+  <form class="an-card an-filters" id="an-form" method="get" action="{{ url_for('results_analytics.index') }}">
+    <div><label class="l" for="f-year">Academic year</label>
+      <select id="f-year" name="year" data-auto>{% for v, l in opts.years %}<option value="{{ v }}" {{ 'selected' if v == f.year }}>{{ l }}</option>{% endfor %}
+        {% if f.year and f.year not in (opts.years|map('first')|list) %}<option value="{{ f.year }}" selected>{{ year_label }}</option>{% endif %}</select></div>
+    <div><label class="l" for="f-term">Semester</label>
+      <select id="f-term" name="term" data-auto>{% for v, l in opts.terms %}<option value="{{ v }}" {{ 'selected' if v == f.term }}>{{ l }}</option>{% endfor %}</select></div>
+    <div><label class="l" for="f-class">Class</label>
+      <select id="f-class" name="class_name" data-auto><option value="">All classes</option>{% for v, l in opts.classes %}<option value="{{ v }}" {{ 'selected' if v|lower|replace(' ','_') == f.class_name|lower|replace(' ','_') and f.class_name }}>{{ l }}</option>{% endfor %}</select></div>
+    <div><label class="l" for="f-subject">Subject</label>
+      <select id="f-subject" name="subject" data-auto {{ 'disabled' if not scope.is_admin }}>
+        {% if scope.is_admin %}<option value="">All subjects</option>{% endif %}
+        {% for v, l in opts.subjects %}<option value="{{ v }}" {{ 'selected' if v == f.subject }}>{{ l }}</option>{% endfor %}</select></div>
+    {% if opts.areas|length > 1 %}
+    <div><label class="l" for="f-area">Study area</label>
+      <select id="f-area" name="study_area" data-auto><option value="">All study areas</option>{% for v, l in opts.areas %}<option value="{{ v }}" {{ 'selected' if v == f.study_area }}>{{ l }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <div><label class="l" for="f-source">Records</label>
+      <select id="f-source" name="source" data-auto>{% for v, l in source_labels.items() %}<option value="{{ v }}" {{ 'selected' if v == f.source }}>{{ l }}</option>{% endfor %}</select></div>
+    <div><label class="l" for="f-exam">Students counted</label>
+      <select id="f-exam" name="exam" data-auto><option value="required" {{ 'selected' if f.exam == 'required' }}>With an exam mark</option><option value="any" {{ 'selected' if f.exam == 'any' }}>Any mark entered</option></select></div>
+    <noscript><div><button class="an-btn" type="submit">Show</button></div></noscript>
+  </form>
+
+  {% if not scope.is_admin and not scope.subjects %}
+    <div class="an-note warn"><i class="bi bi-exclamation-triangle"></i><div>No subject has been assigned to your account yet, so there is nothing to analyse. Ask the administrator to assign your subject.</div></div>
+  {% endif %}
+  {% if is_past %}
+    <div class="an-note info"><i class="bi bi-archive"></i><div><b>Past semester.</b> You are looking at {{ term_label }}, {{ year_label }}.
+      {% if rs.archived_records %}{{ '{:,}'.format(rs.archived_records) }} of {{ '{:,}'.format(rs.record_count) }} records come from the archive.{% elif f.source == 'current' %}Archived records are switched off, so older results may be missing. Choose "Current and archived" to include them.{% endif %}</div></div>
+  {% endif %}
+  {% if rs.incomplete and f.exam == 'required' %}
+    <div class="an-note warn"><i class="bi bi-info-circle"></i><div>{{ rs.incomplete }} student result{{ '' if rs.incomplete == 1 else 's' }} left out because the end-of-term exam mark has not been entered. They would otherwise pull the averages down. Change "Students counted" to include them.</div></div>
+  {% endif %}
+
+  {% if not summary %}
+    <section class="an-card an-empty"><strong>No results for this selection</strong>
+      There are no results for {{ term_label }}, {{ year_label }}{% if f.class_name %} in {{ f.class_name }}{% endif %}.
+      Try another semester or academic year. <a href="{{ url_for('results_analytics.downloads') }}">See every semester that has results</a>.</section>
+  {% else %}
+
+  <dl class="an-card an-kpis">
+    <div><dt>Students analysed</dt><dd>{{ view.students }}</dd></div>
+    <div><dt>Average final mark</dt><dd>{{ view.average|raw_fmt if view.average is not none else '–' }}<small> / 100</small></dd></div>
+    <div><dt>Credit pass (A1–C6)</dt><dd>{{ view.credit_rate|raw_fmt }}<small>%</small></dd></div>
+    <div><dt>Highest · Lowest</dt><dd>{{ view.highest|raw_fmt }}<small> · </small>{{ view.lowest|raw_fmt }}</dd></div>
+    <div><dt>Subject results</dt><dd>{{ view.results }}</dd></div>
+  </dl>
+
+  <div class="an-grid2">
+    <section class="an-card">
+      <header><h2>Grades</h2><p>Number of results at each grade</p></header>
+      <div class="an-body">
+        <div class="an-chart" id="chart-grades" role="img" aria-label="Bar chart of the number of results at each grade from A1 to F9"></div>
+        <div class="an-bands">
+          {% for band, members in bands %}<div class="an-band"><b>{{ view.bands[band] }}</b><span>Grade {{ band }}{% if members|length > 1 %} ({{ members|join(', ') }}){% endif %}</span></div>{% endfor %}
+        </div>
+      </div>
+    </section>
+    <section class="an-card">
+      <header><h2>Average by subject</h2><p>Class average final mark</p></header>
+      <div class="an-body"><div class="an-chart" id="chart-subjects" role="img" aria-label="Bar chart of the average final mark in each subject"></div></div>
+    </section>
+  </div>
+
+  {% if view.matrix.classes|length > 1 and view.matrix.subjects|length > 1 %}
+  <section class="an-card">
+    <header><h2>Class average for every subject</h2><p>Final mark out of 100. Greener is higher.</p></header>
+    <div class="an-scroll"><table class="an-t an-matrix">
+      <thead><tr><th class="l">Class</th>{% for k, name in view.matrix.subjects %}<th>{{ name }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for ck, cl in view.matrix.classes %}<tr><td class="l cls">{{ cl }}</td>
+        {% for sk, sn in view.matrix.subjects %}{% set v = view.matrix.cells.get(ck ~ '|' ~ sk) %}
+          {% if v is not none %}<td class="m" style="background:hsl({{ (v / 100 * 125)|round|int }} 58% 86%)">{{ v|raw_fmt }}</td>{% else %}<td class="zero">–</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% endif %}
+
+  <section class="an-card">
+    <header><h2>Class and subject analysis</h2><p>Students in the class, how many got each grade, and the class average</p>
+      <span class="right"><a class="an-btn quiet sm" href="{{ url_for('results_analytics.download', format='xlsx', **link_args) }}"><i class="bi bi-file-earmark-excel"></i> School template</a>
+        <a class="an-btn quiet sm" href="{{ url_for('results_analytics.download', format='xlsx', layout='analysis', **link_args) }}">Analysis</a>
+        <a class="an-btn quiet sm" href="{{ url_for('results_analytics.download', format='csv', **link_args) }}">CSV</a></span></header>
+    <div class="an-scroll">
+      <table class="an-t">
+        <thead><tr>
+          <th class="l">Class</th><th class="l">Subject</th>{% if scope.is_admin %}<th class="l">Teacher</th>{% endif %}
+          <th title="Students in the class this semester">In class</th><th title="Students counted in this subject">Counted</th>
+          {% for g in grade_order %}<th class="gh">{{ g }}</th>{% endfor %}
+          <th class="gold">Average</th><th>Highest</th><th>Lowest</th><th>Credit %</th><th></th>
+        </tr></thead>
+        <tbody>
+          {% for s in summary %}
+          <tr>
+            <td class="l cls">{{ s.class_label }}</td>
+            <td class="l">{{ s.subject }}{% if s.archived %}<span class="an-tag">Archive</span>{% endif %}</td>
+            {% if scope.is_admin %}<td class="l">{{ s.teachers|join(', ') or '–' }}</td>{% endif %}
+            <td>{{ s.in_class }}</td><td>{{ s.analysed }}</td>
+            {% for g in grade_order %}{% set n = s.grades[g] %}<td class="{{ 'zero' if n == 0 }}">{{ n }}</td>{% endfor %}
+            <td class="avg">{{ s.average|raw_fmt }}</td><td>{{ s.highest|raw_fmt }}</td><td>{{ s.lowest|raw_fmt }}</td><td>{{ s.credit_rate|raw_fmt }}%</td>
+            <td><a class="an-btn quiet sm" href="{{ url_for('results_analytics.students', **dict(link_args, class_name=s.class, subject=s.subject_key)) }}">Students</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="an-foot">Grades follow the school scale: A1 80+, B2 70+, B3 60+, C4 55+, C5 50+, C6 45+, D7 40+, E8 35+, F9 below 35. Marks are the official final marks from the Excel template. Each result is placed in the class the student was in when it was recorded.</div>
+  </section>
+  {% endif %}
+</div>
+<script id="an-data" type="application/json">{{ view|tojson }}</script>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('an-form');
+  form.querySelectorAll('select[data-auto]').forEach(function (s) { s.addEventListener('change', function () { form.submit(); }); });
+  var el = document.getElementById('an-data'); if (!el) return;
+  var data = JSON.parse(el.textContent), NS = 'http://www.w3.org/2000/svg';
+  var COLORS = { A1:'#1d7a4c', B2:'#3d9468', B3:'#6aae88', C4:'#d4a72c', C5:'#c9a84c', C6:'#b8860b', D7:'#e08a3c', E8:'#cf6b2b', F9:'#c0392b' };
+  function mk(tag, attrs, text) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); if (text !== undefined) n.textContent = text; return n; }
+
+  // grades: vertical bars
+  (function () {
+    var host = document.getElementById('chart-grades'); if (!host) return;
+    var order = Object.keys(data.grades), max = Math.max.apply(null, order.map(function (g) { return data.grades[g]; })) || 1;
+    var W = 560, H = 250, pad = { l: 34, r: 8, t: 22, b: 30 }, bw = (W - pad.l - pad.r) / order.length, svg = mk('svg', { viewBox: '0 0 ' + W + ' ' + H });
+    var steps = 4; for (var i = 0; i <= steps; i++) {
+      var v = Math.round(max * i / steps), y = H - pad.b - (H - pad.t - pad.b) * i / steps;
+      svg.appendChild(mk('line', { x1: pad.l, x2: W - pad.r, y1: y, y2: y, stroke: '#e7ddc9', 'stroke-width': 1 }));
+      svg.appendChild(mk('text', { x: pad.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11 }, v));
+    }
+    order.forEach(function (g, i) {
+      var n = data.grades[g], h = (H - pad.t - pad.b) * n / max, x = pad.l + i * bw + bw * 0.14, w = bw * 0.72, y = H - pad.b - h;
+      svg.appendChild(mk('rect', { x: x, y: y, width: w, height: Math.max(h, 0), rx: 4, fill: COLORS[g] }));
+      svg.appendChild(mk('text', { x: x + w / 2, y: y - 5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700 }, n));
+      svg.appendChild(mk('text', { x: x + w / 2, y: H - 10, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600 }, g));
+    });
+    host.appendChild(svg);
+  })();
+
+  // subjects: horizontal bars
+  (function () {
+    var host = document.getElementById('chart-subjects'); if (!host) return;
+    var rows = data.subject_averages; if (!rows.length) return;
+    var rowH = 30, W = 560, left = 150, H = rows.length * rowH + 16, svg = mk('svg', { viewBox: '0 0 ' + W + ' ' + H });
+    rows.forEach(function (r, i) {
+      var y = 8 + i * rowH, w = (W - left - 46) * r.average / 100, hue = Math.round(r.average / 100 * 125);
+      var label = r.name.length > 22 ? r.name.slice(0, 21) + '…' : r.name;
+      svg.appendChild(mk('text', { x: left - 8, y: y + 17, 'text-anchor': 'end', 'font-size': 12 }, label));
+      svg.appendChild(mk('rect', { x: left, y: y + 3, width: W - left - 46, height: 18, rx: 4, fill: '#f5ecd4' }));
+      svg.appendChild(mk('rect', { x: left, y: y + 3, width: Math.max(w, 2), height: 18, rx: 4, fill: 'hsl(' + hue + ' 50% 42%)' }));
+      svg.appendChild(mk('text', { x: left + (W - left - 46) + 6, y: y + 17, 'font-size': 12, 'font-weight': 700 }, String(r.average)));
+    });
+    host.appendChild(svg);
+  })();
+})();
+</script>
+{% endblock %}

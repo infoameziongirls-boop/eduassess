@@ -966,9 +966,8 @@ class AssessmentTemplateUpdater:
         labels = _dedupe_sheet_names(labels)
 
         dup = _ZipSheetDuplicator(self.template_path)
-        dup.prepare(labels[1:] if len(order) > 1 else [])
-        if len(order) == 1:
-            dup._rename_sheet_in_workbook(1, labels[0])
+        dup.prepare(labels[1:])
+        dup._rename_sheet_in_workbook(1, labels[0])
         self._dup = dup
 
         for sheet_idx, key in enumerate(order):
