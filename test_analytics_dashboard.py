@@ -129,6 +129,8 @@ def test_teacher_analytics_is_limited_to_assigned_subject_and_class(analytics_cl
     assert b'Form 2' not in response.data
     assert b'Mathematics' in response.data
     assert b'Form 1' in response.data
+    assert b'Download results' not in response.data
+    assert b'/analytics/downloads' not in response.data
 
 
 def test_archived_analytics_uses_only_archived_period_records(analytics_client):
@@ -178,6 +180,18 @@ def test_admin_dashboard_has_results_archive_quick_action(analytics_client):
     assert b'Results Archive &amp; Downloads' in response.data
 
 
+def test_results_downloads_and_exports_are_admin_only(analytics_client):
+    client, _admin, teacher = analytics_client
+    _login(client, teacher)
+
+    assert client.get('/analytics/downloads').status_code == 403
+    assert client.get('/analytics/download?format=csv&year=2025-2026&term=term1').status_code == 403
+
+    analytics_page = client.get('/analytics/')
+    assert analytics_page.status_code == 200
+    assert b'Results Downloads' not in analytics_page.data
+
+
 def test_results_downloads_include_archived_periods_and_school_template(analytics_client, tmp_path, monkeypatch):
     client, admin, _teacher = analytics_client
     _login(client, admin)
@@ -208,6 +222,9 @@ def test_results_downloads_include_archived_periods_and_school_template(analytic
 
     assert page.status_code == 200
     assert b'2024/2025' in page.data
+    assert b'Print / Save as PDF' in page.data
+    assert b'window.print()' in page.data
+    assert b'an-period-actions' in page.data
     assert template_response.status_code == 200
     assert 'attachment' in template_response.headers.get('Content-Disposition', '')
 

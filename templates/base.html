@@ -1159,9 +1159,11 @@
                     <a class="s-link {% if request.endpoint == 'results_analytics.index' or request.endpoint == 'results_analytics.students' %}active{% endif %}" href="{{ an_url }}">
                         <i class="bi bi-bar-chart-line"></i> Results Analytics
                     </a>
+                    {% if current_user.is_admin() %}
                     <a class="s-link {% if request.endpoint == 'results_analytics.downloads' %}active{% endif %}" href="{{ safe_url_for('results_analytics.downloads') }}">
                         <i class="bi bi-archive"></i> Results Downloads
                     </a>
+                    {% endif %}
                     {% endif %}
                 </div>
             </div>

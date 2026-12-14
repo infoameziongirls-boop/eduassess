@@ -9,8 +9,11 @@
       <h1 class="an-title">Results Archive &amp; Downloads</h1>
       <p class="an-sub">Every semester that has results, including archived ones. Archiving never removes results from here.</p>
     </div>
-    <div class="an-chips"><span class="an-chip scope">{{ scope.label }}</span>
-      <a class="an-btn quiet sm" href="{{ url_for('results_analytics.index') }}">Open analytics</a></div>
+    <div class="an-top-actions no-print">
+      <span class="an-chip scope">{{ scope.label }}</span>
+      <a class="an-btn quiet sm" href="{{ url_for('results_analytics.index') }}"><i class="bi bi-bar-chart-line"></i> Open analytics</a>
+      <button class="an-btn sm" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Print / Save as PDF</button>
+    </div>
   </div>
 
   <section class="an-card">
@@ -18,7 +21,7 @@
     {% if opts.periods %}
     <div class="an-scroll">
       <table class="an-t">
-        <thead><tr><th class="l">Academic year</th><th class="l">Semester</th><th>Records</th><th>Students</th><th>From archive</th><th>Download</th></tr></thead>
+        <thead><tr><th class="l">Academic year</th><th class="l">Semester</th><th>Records</th><th>Students</th><th>From archive</th><th class="l an-action-heading">Actions</th></tr></thead>
         <tbody>
           {% for p in opts.periods %}
           <tr>
@@ -27,10 +30,14 @@
               {% if p.year == cur_year and p.term == cur_term %}<span class="an-tag cur">Current</span>{% elif p.archived == p.records %}<span class="an-tag">Archived</span>{% elif p.archived %}<span class="an-tag">Partly archived</span>{% endif %}</td>
             <td>{{ '{:,}'.format(p.records) }}</td><td>{{ '{:,}'.format(p.students) }}</td>
             <td class="{{ 'zero' if not p.archived }}">{{ '{:,}'.format(p.archived) }}</td>
-            <td><a class="an-btn gold sm" title="Your school's own Excel template, filled in" href="{{ url_for('results_analytics.download', format='xlsx', layout='template', year=p.year, term=p.term, source='all', exam='any') }}"><i class="bi bi-file-earmark-excel"></i> School template</a>
-              <a class="an-btn quiet sm" title="Summary, class analysis, raw scores and broadsheets" href="{{ url_for('results_analytics.download', format='xlsx', layout='analysis', year=p.year, term=p.term, source='all', exam='any') }}">Analysis</a>
-              <a class="an-btn quiet sm" href="{{ url_for('results_analytics.download', format='csv', year=p.year, term=p.term, source='all', exam='any') }}">CSV</a>
-              <a class="an-btn quiet sm" href="{{ url_for('results_analytics.index', year=p.year, term=p.term, source='all') }}">Dashboard</a></td>
+            <td class="l an-actions-cell">
+              <div class="an-period-actions">
+                <a class="an-btn gold sm" title="Download results in the school's Excel template" href="{{ url_for('results_analytics.download', format='xlsx', layout='template', year=p.year, term=p.term, source='all', exam='any') }}"><i class="bi bi-file-earmark-excel"></i> School template</a>
+                <a class="an-btn quiet sm" title="Summary, class analysis, raw scores and broadsheets" href="{{ url_for('results_analytics.download', format='xlsx', layout='analysis', year=p.year, term=p.term, source='all', exam='any') }}"><i class="bi bi-file-earmark-spreadsheet"></i> Analysis</a>
+                <a class="an-btn quiet sm" href="{{ url_for('results_analytics.download', format='csv', year=p.year, term=p.term, source='all', exam='any') }}"><i class="bi bi-filetype-csv"></i> CSV</a>
+                <a class="an-btn quiet sm" href="{{ url_for('results_analytics.index', year=p.year, term=p.term, source='all') }}"><i class="bi bi-box-arrow-up-right"></i> View</a>
+              </div>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
@@ -41,7 +48,7 @@
     {% endif %}
   </section>
 
-  <section class="an-card">
+  <section class="an-card no-print">
     <header><h2>Choose exactly what to download</h2><p>For example: 2025/2026, Semester 3, one class or one subject</p></header>
     <form class="an-body an-filters" style="padding:0;" method="get" action="{{ url_for('results_analytics.download') }}">
       <div><label class="l" for="d-year">Academic year</label>

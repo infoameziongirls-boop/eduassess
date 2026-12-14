@@ -11,7 +11,9 @@
     </div>
     <div class="an-chips">
       <span class="an-chip scope" title="What you are allowed to see">{{ scope.label }}</span>
+      {% if scope.is_admin %}
       <a class="an-btn gold sm" href="{{ url_for('results_analytics.downloads') }}"><i class="bi bi-download"></i> Download results</a>
+      {% endif %}
     </div>
   </div>
 
@@ -52,7 +54,9 @@
   {% if not summary %}
     <section class="an-card an-empty"><strong>No results for this selection</strong>
       There are no results for {{ term_label }}, {{ year_label }}{% if f.class_name %} in {{ f.class_name }}{% endif %}.
-      Try another semester or academic year. <a href="{{ url_for('results_analytics.downloads') }}">See every semester that has results</a>.</section>
+      Try another semester or academic year.
+      {% if scope.is_admin %}<a href="{{ url_for('results_analytics.downloads') }}">See every semester that has results</a>.{% endif %}
+    </section>
   {% else %}
 
   <dl class="an-card an-kpis">

@@ -257,7 +257,25 @@
                 {% endif %}
 
                 {% if current_user.is_admin() %}
-                <!-- Group 2: administration -->
+                <div class="qa-group">
+                    <div class="qa-group-title">Results &amp; Archives</div>
+                    <div class="qa-grid">
+                        <a href="{{ url_for('results_analytics.downloads') }}" class="qa-tile qa-violet">
+                            <span class="qa-ico"><i class="bi bi-archive-fill"></i></span>
+                            <span class="qa-label">Results Archive &amp; Downloads</span>
+                        </a>
+                        <a href="{{ url_for('analytics_dashboard') }}" class="qa-tile qa-ink">
+                            <span class="qa-ico"><i class="bi bi-bar-chart-line-fill"></i></span>
+                            <span class="qa-label">Results Analytics</span>
+                        </a>
+                        <a href="{{ url_for('archive.archived_results_dashboard') }}" class="qa-tile qa-green">
+                            <span class="qa-ico"><i class="bi bi-file-earmark-excel-fill"></i></span>
+                            <span class="qa-label">Past Results Excel</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Group 3: administration -->
                 {% set released = settings and settings.is_results_visible() %}
                 <div class="qa-group">
                     <div class="qa-group-title">Administration</div>
@@ -266,18 +284,6 @@
                             <span class="qa-badge {{ 'badge-green' if released else 'badge-rose' }}">{{ 'LIVE' if released else 'HIDDEN' }}</span>
                             <span class="qa-ico"><i class="bi {{ 'bi-unlock-fill' if released else 'bi-lock-fill' }}"></i></span>
                             <span class="qa-label">Release Results</span>
-                        </a>
-                        <a href="{{ url_for('archive.archived_results_dashboard') }}" class="qa-tile qa-green">
-                            <span class="qa-ico"><i class="bi bi-file-earmark-excel-fill"></i></span>
-                            <span class="qa-label">Past Results Excel</span>
-                        </a>
-                        <a href="{{ url_for('results_analytics.downloads') }}" class="qa-tile qa-violet">
-                            <span class="qa-ico"><i class="bi bi-archive"></i></span>
-                            <span class="qa-label">Results Archive &amp; Downloads</span>
-                        </a>
-                        <a href="{{ url_for('analytics_dashboard') }}" class="qa-tile qa-violet">
-                            <span class="qa-ico"><i class="bi bi-bar-chart-line-fill"></i></span>
-                            <span class="qa-label">Analytics</span>
                         </a>
                         <a href="{{ url_for('admin_teacher_tracking') }}" class="qa-tile qa-ink">
                             <span class="qa-ico"><i class="bi bi-graph-up-arrow"></i></span>

@@ -7,8 +7,8 @@ analytics_routes.py  -  Results analytics dashboard + Results Archive downloads
   /analytics/download      Excel / CSV file for any year, semester, class, subject
 
 Who sees what
-  Administrator : every class, every subject, every teacher.
-  Teacher       : only their own subject, in their own classes (never other subjects).
+  Administrator : analytics and all results downloads.
+  Teacher       : analytics only, limited to their own subject and classes.
   Everyone else (parents, students): 403.
 
 INSTALLATION
@@ -51,6 +51,11 @@ def _staff_only():
         return current_app.login_manager.unauthorized()
     admin, teacher = getattr(current_user, 'is_admin', None), getattr(current_user, 'is_teacher', None)
     if not ((callable(admin) and admin()) or (callable(teacher) and teacher())):
+        abort(403)
+
+
+def _admin_only():
+    if not current_user.is_admin():
         abort(403)
 
 
@@ -205,6 +210,7 @@ def students():
 
 @results_analytics_bp.get('/downloads')
 def downloads():
+    _admin_only()
     scope = _scope()
     opts = _options(scope)
     cur_term, cur_year = an.current_period()
@@ -215,6 +221,7 @@ def downloads():
 
 @results_analytics_bp.get('/download')
 def download():
+    _admin_only()
     scope = _scope()
     f = _read_filters(scope)
     fmt = request.args.get('format', 'xlsx')
