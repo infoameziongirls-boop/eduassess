@@ -214,6 +214,33 @@ def test_class_scoresheet_importer_accepts_app_category_labels(tmp_path):
     assert imported[0]['scores']['ica2'] == 24.0
 
 
+def test_result_importers_handle_streaming_workbooks_without_dimensions(tmp_path):
+    assessment_path = tmp_path / 'streamed_assessments.xlsx'
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet()
+    worksheet.append(['Student Number', 'Category', 'Subject', 'Score', 'Max Score'])
+    worksheet.append(['STU001', 'ica1', 'Mathematics', 32, 50])
+    workbook.save(assessment_path)
+    workbook.close()
+
+    imported_assessments = ExcelBulkImporter(str(assessment_path)).import_assessments()
+    assert len(imported_assessments) == 1
+    assert imported_assessments[0]['score'] == 32
+
+    scoresheet_path = tmp_path / 'streamed_scoresheet.xlsx'
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet()
+    worksheet.append(['Student Number', 'ICA1', 'System ID'])
+    worksheet.append(['STU001', 32, 1])
+    workbook.save(scoresheet_path)
+    workbook.close()
+
+    imported_scores = ClassScoreSheetImporter(str(scoresheet_path)).import_scoresheet()
+    assert len(imported_scores) == 1
+    assert imported_scores[0]['system_id'] == 1
+    assert imported_scores[0]['scores']['ica1'] == 32
+
+
 def _setup_db_with_template(app, tmp_path):
     temp_db = tmp_path / 'test.db'
     app.config['TESTING'] = True

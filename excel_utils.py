@@ -85,7 +85,7 @@ class ExcelBulkImporter:
         self.file_path = file_path
 
     def import_assessments(self, start_row=2):
-        wb = load_workbook(self.file_path, data_only=True)
+        wb = load_workbook(self.file_path, data_only=True, read_only=True)
         try:
             ws = wb.active
 
@@ -103,8 +103,9 @@ class ExcelBulkImporter:
 
             header_row = None
             header_map = {}
+            header_search_end = min(15, ws.max_row) if ws.max_row else 15
             for idx, row in enumerate(ws.iter_rows(min_row=1,
-                                                 max_row=min(15, ws.max_row),
+                                                 max_row=header_search_end,
                                                  values_only=True), start=1):
                 if not any(row):
                     continue
@@ -247,7 +248,7 @@ class ClassScoreSheetImporter:
               'scores': {category: float, ...}   # only categories with a value
             }
         """
-        wb = load_workbook(self.file_path, data_only=True)
+        wb = load_workbook(self.file_path, data_only=True, read_only=True)
         try:
             ws = wb.active
 
@@ -266,8 +267,9 @@ class ClassScoreSheetImporter:
             header_row = None
             header_map = {}
             category_cols = {}
+            header_search_end = min(15, ws.max_row) if ws.max_row else 15
             for idx, row in enumerate(ws.iter_rows(min_row=1,
-                                                 max_row=min(15, ws.max_row),
+                                                 max_row=header_search_end,
                                                  values_only=True), start=1):
                 if not any(row):
                     continue

@@ -34,7 +34,7 @@ from flask_migrate import Migrate
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_caching import Cache
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError, OperationalError, DBAPIError
 from sqlalchemy.orm import joinedload, selectinload
 from wtforms import (StringField, PasswordField, FloatField,
@@ -1117,6 +1117,12 @@ def log_activity(user, action, details=None):
     except SQLAlchemyError as exc:
         db.session.rollback()
         app.logger.error('Failed to log activity: %s', exc)
+
+
+def _chunks(values, size=500):
+    values = list(values)
+    for offset in range(0, len(values), size):
+        yield values[offset:offset + size]
 
 
 # ---------------------------------------------------------------------------
@@ -6403,42 +6409,98 @@ def import_excel():
         file.save(filepath)
         try:
             data_list = ExcelBulkImporter(filepath).import_assessments()
-            ok = 0; errors = []
+            ok = 0
+            errors = []
+            error_count = 0
+
+            def record_error(message):
+                nonlocal error_count
+                error_count += 1
+                if len(errors) < 5:
+                    errors.append(message)
+
+            student_numbers = {data.get('student_number') for data in data_list
+                               if data.get('student_number')}
+            reference_numbers = {data.get('reference_number') for data in data_list
+                                 if data.get('reference_number')}
+            students_by_number = {}
+            students_by_reference = {}
+            for identifiers in _chunks(student_numbers):
+                for student in Student.query.filter(
+                        Student.student_number.in_(identifiers)).order_by(Student.id).all():
+                    students_by_number.setdefault(student.student_number, student)
+            for identifiers in _chunks(reference_numbers):
+                for student in Student.query.filter(
+                        Student.reference_number.in_(identifiers)).order_by(Student.id).all():
+                    students_by_reference.setdefault(student.reference_number, student)
+
+            resolved_rows = []
+            slot_groups = {}
             for data in data_list:
+                student = students_by_number.get(data.get('student_number'))
+                if not student:
+                    student = students_by_reference.get(data.get('reference_number'))
+                student_identifier = (data.get('student_number') or
+                                      data.get('reference_number') or '').strip()
+                if not student:
+                    record_error(f"Student {student_identifier or 'Unknown'} not found")
+                    continue
+
+                slot_fields = (
+                    data.get('subject'),
+                    data.get('category'),
+                    data.get('term') or '',
+                    data.get('academic_year') or '',
+                    data.get('session') or '',
+                )
+                slot_groups.setdefault(slot_fields, set()).add(student.id)
+                resolved_rows.append((data, student, student_identifier, slot_fields))
+
+            active_slots = set()
+            for slot_fields, student_ids in slot_groups.items():
+                subject, category, term, academic_year, session = slot_fields
+                for id_batch in _chunks(student_ids):
+                    existing = db.session.query(Assessment.student_id).filter(
+                        Assessment.student_id.in_(id_batch),
+                        Assessment.subject == subject,
+                        Assessment.category == category,
+                        func.coalesce(Assessment.term, '') == term,
+                        func.coalesce(Assessment.academic_year, '') == academic_year,
+                        func.coalesce(Assessment.session, '') == session,
+                        or_(Assessment.archived.is_(False), Assessment.archived.is_(None)),
+                    ).all()
+                    active_slots.update((row[0], slot_fields) for row in existing)
+
+            assessment_rows = []
+            for data, student, student_identifier, slot_fields in resolved_rows:
+                slot_key = (student.id, slot_fields)
+                if slot_key in active_slots:
+                    record_error(f"Assessment already exists for {student_identifier or 'Unknown'}")
+                    continue
                 try:
-                    student = None
-                    student_identifier = (data.get('student_number') or \
-                                          data.get('reference_number') or '').strip()
-                    if data.get('student_number'):
-                        student = Student.query.filter_by(
-                            student_number=data['student_number']).first()
-                    if not student and data.get('reference_number'):
-                        student = Student.query.filter_by(
-                            reference_number=data['reference_number']).first()
-                    if not student:
-                        errors.append(f"Student {student_identifier or 'Unknown'} not found")
-                        continue
-                    if Assessment.find_active_slot(
-                            student.id, data['subject'], data['category'],
-                            data['term'], data.get('academic_year'), data['session']):
-                        errors.append(f"Assessment already exists for {student_identifier or 'Unknown'}")
-                        continue
-                    db.session.add(Assessment(
-                        student=student, category=data['category'],
-                        subject=data['subject'],
-                        class_name=student.class_name,
-                        score=float(data['score']),
-                        max_score=float(data['max_score']),
-                        term=data['term'],
-                        academic_year=data.get('academic_year'),
-                        session=data['session'],
-                        assessor=data['assessor'],
-                        teacher_id=current_user.id if current_user.is_teacher() else None,
-                        comments=data['comments'],
-                    ))
+                    assessment_rows.append({
+                        'student_id': student.id,
+                        'category': data['category'],
+                        'subject': data['subject'],
+                        'class_name': student.class_name,
+                        'score': float(data['score']),
+                        'max_score': float(data['max_score']),
+                        'term': data['term'],
+                        'academic_year': data.get('academic_year'),
+                        'session': data['session'],
+                        'assessor': data['assessor'],
+                        'teacher_id': current_user.id if current_user.is_teacher() else None,
+                        'comments': data['comments'],
+                        'date_recorded': datetime.now(timezone.utc),
+                        'archived': False,
+                    })
+                    active_slots.add(slot_key)
                     ok += 1
                 except Exception as exc:
-                    errors.append(str(exc))
+                    record_error(str(exc))
+
+            for assessment_batch in _chunks(assessment_rows):
+                db.session.bulk_insert_mappings(Assessment, assessment_batch)
             cache.delete("incomplete_assessments")
             db.session.commit()
             try:
@@ -6446,8 +6508,9 @@ def import_excel():
             except OSError:
                 pass
             flash(f'Imported {ok} assessments', 'success')
-            if errors:
-                flash(f'{len(errors)} errors: {"; ".join(errors[:5])}', 'warning')
+            if error_count:
+                flash(f'{error_count} errors: {"; ".join(errors)}'
+                      + (' ...' if error_count > len(errors) else ''), 'warning')
             return redirect(url_for('assessments_list'))
         except Exception as exc:
             db.session.rollback()
@@ -6619,21 +6682,25 @@ def import_class_scoresheet():
             rows = ClassScoreSheetImporter(filepath).import_scoresheet()
             students_ok = 0
             scores_ok   = 0
-            errors      = []
 
             system_ids = {row['system_id'] for row in rows if row.get('system_id')}
             stu_numbers = {row['student_number'] for row in rows if row.get('student_number')}
             ref_numbers = {row['reference_number'] for row in rows if row.get('reference_number')}
 
-            students_by_id = {
-                s.id: s for s in Student.query.filter(Student.id.in_(system_ids)).all()
-            } if system_ids else {}
-            students_by_num = {
-                s.student_number: s for s in Student.query.filter(Student.student_number.in_(stu_numbers)).all()
-            } if stu_numbers else {}
-            students_by_ref = {
-                s.reference_number: s for s in Student.query.filter(Student.reference_number.in_(ref_numbers)).all()
-            } if ref_numbers else {}
+            students_by_id = {}
+            students_by_num = {}
+            students_by_ref = {}
+            for id_batch in _chunks(system_ids):
+                for student in Student.query.filter(Student.id.in_(id_batch)).all():
+                    students_by_id.setdefault(student.id, student)
+            for number_batch in _chunks(stu_numbers):
+                for student in Student.query.filter(
+                        Student.student_number.in_(number_batch)).order_by(Student.id).all():
+                    students_by_num.setdefault(student.student_number, student)
+            for reference_batch in _chunks(ref_numbers):
+                for student in Student.query.filter(
+                        Student.reference_number.in_(reference_batch)).order_by(Student.id).all():
+                    students_by_ref.setdefault(student.reference_number, student)
 
             all_student_ids = {
                 *students_by_id.keys(),
@@ -6646,15 +6713,28 @@ def import_class_scoresheet():
                 # archived=False: same reasoning as new_assessment() above —
                 # an archived row must not count as "existing" and block a
                 # fresh bulk re-entry for that student/category/term.
-                existing_assessments = Assessment.query.filter(
-                    Assessment.student_id.in_(all_student_ids),
-                    Assessment.subject == subject,
-                    Assessment.term == term,
-                    Assessment.academic_year == academic_year,
-                    Assessment.session == session,
-                    or_(Assessment.archived.is_(False), Assessment.archived.is_(None)),
-                ).all()
-                existing_map = {(a.student_id, a.category): a for a in existing_assessments}
+                for id_batch in _chunks(all_student_ids):
+                    existing_assessments = Assessment.query.filter(
+                        Assessment.student_id.in_(id_batch),
+                        Assessment.subject == subject,
+                        Assessment.term == term,
+                        Assessment.academic_year == academic_year,
+                        Assessment.session == session,
+                        or_(Assessment.archived.is_(False), Assessment.archived.is_(None)),
+                    ).all()
+                    existing_map.update(
+                        ((a.student_id, a.category), a) for a in existing_assessments
+                    )
+
+            error_count = 0
+            errors = []
+            new_assessments = []
+
+            def record_error(message):
+                nonlocal error_count
+                error_count += 1
+                if len(errors) < 5:
+                    errors.append(message)
 
             for row in rows:
                 student = None
@@ -6666,18 +6746,18 @@ def import_class_scoresheet():
                 if not student and row.get('reference_number'):
                     student = students_by_ref.get(row['reference_number'])
                 if not student:
-                    errors.append(f"Student {identifier} not found")
+                    record_error(f"Student {identifier} not found")
                     continue
 
                 if current_user.is_teacher() and not current_user.can_access_student(student, app.config):
-                    errors.append(f"No permission to update {identifier}")
+                    record_error(f"No permission to update {identifier}")
                     continue
 
                 row_had_score = False
                 for category, score in row['scores'].items():
                     max_score = category_max.get(category, 100.0)
                     if score < 0 or score > max_score:
-                        errors.append(
+                        record_error(
                             f"{identifier}: {category} score {score} out of range (0-{max_score})"
                         )
                         continue
@@ -6687,7 +6767,7 @@ def import_class_scoresheet():
                     if existing:
                         if update_existing:
                             if current_user.is_teacher() and existing.teacher_id != current_user.id:
-                                errors.append(
+                                record_error(
                                     f"{identifier}: only the teacher who recorded {category} "
                                     "can update it"
                                 )
@@ -6699,22 +6779,45 @@ def import_class_scoresheet():
                             scores_ok += 1
                             row_had_score = True
                         else:
-                            errors.append(f"{identifier}: {category} already recorded (skipped)")
+                            record_error(f"{identifier}: {category} already recorded (skipped)")
                         continue
 
-                    db.session.add(Assessment(
-                        student=student, category=category, subject=subject,
+                    assessment = Assessment(
+                        student_id=student.id, category=category, subject=subject,
                         class_name=class_name or student.class_name,
                         score=float(score), max_score=max_score,
                         term=term, academic_year=academic_year, session=session,
                         assessor=current_user.username,
                         teacher_id=current_user.id if current_user.is_teacher() else None,
-                    ))
+                    )
+                    existing_map[(student.id, category)] = assessment
+                    new_assessments.append(assessment)
                     scores_ok += 1
                     row_had_score = True
 
                 if row_had_score:
                     students_ok += 1
+
+            if new_assessments:
+                db.session.flush()
+                assessment_rows = [{
+                    'student_id': assessment.student_id,
+                    'category': assessment.category,
+                    'subject': assessment.subject,
+                    'class_name': assessment.class_name,
+                    'score': assessment.score,
+                    'max_score': assessment.max_score,
+                    'term': assessment.term,
+                    'academic_year': assessment.academic_year,
+                    'session': assessment.session,
+                    'assessor': assessment.assessor,
+                    'teacher_id': assessment.teacher_id,
+                    'comments': assessment.comments,
+                    'date_recorded': datetime.now(timezone.utc),
+                    'archived': False,
+                } for assessment in new_assessments]
+                for assessment_batch in _chunks(assessment_rows):
+                    db.session.bulk_insert_mappings(Assessment, assessment_batch)
 
             cache.delete("incomplete_assessments")
             db.session.commit()
@@ -6728,9 +6831,9 @@ def import_class_scoresheet():
                         f'({subject}, {class_name}, {term})')
 
             flash(f'Imported {scores_ok} score(s) across {students_ok} student(s).', 'success')
-            if errors:
-                flash(f'{len(errors)} issue(s): {"; ".join(errors[:5])}'
-                     + (' ...' if len(errors) > 5 else ''), 'warning')
+            if error_count:
+                flash(f'{error_count} issue(s): {"; ".join(errors)}'
+                     + (' ...' if error_count > len(errors) else ''), 'warning')
             return redirect(url_for('assessments_list'))
 
         except Exception as exc:
